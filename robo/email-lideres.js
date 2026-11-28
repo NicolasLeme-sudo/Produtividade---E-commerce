@@ -84,7 +84,7 @@ async function verificar(cfg, log, opcoes) {
     if (!total) continue;     // sem produção: não manda e-mail vazio
     const cab = '<div style="' + E.FONTE + 'padding:4px 2px"><p style="' + E.FONTE + 'font-size:14px;margin:0 0 8px">Produtividade dos colaboradores dos seus times · ' + TURNO_ROT[l.turno] + " · " + E.dataBR(dia) + " · " + esc(p.horaTexto) + "</p>";
     const html = cab + tabelas.join("<br>") + '<p style="' + E.FONTE + 'font-size:11px;color:#7C8BA8;margin:8px 0 0">Separação + conferência (checkout e colmeia), peças por hora. Cada colaborador aparece uma linha por atividade em que produziu; quem não tem peça no WMS (embalagem, organização) vai listado embaixo da tabela do time.</p></div>';
-    const cores = l.times.map(function (t) { return (TIME[t] || [t])[0]; }).join(" + ");
+    const cores = l.times.length >= 8 ? "Todos os times" : l.times.map(function (t) { return (TIME[t] || [t])[0]; }).join(" + ");
     const assunto = "Seu time · " + TURNO_ROT[l.turno] + " · " + cores + " · " + E.dataBR(dia) + (p.fech ? " · Fechamento" : " · " + p.horaTexto);
     if (EM.mandar(opcoes.para || l.email, assunto, html, log)) {
       n++;
