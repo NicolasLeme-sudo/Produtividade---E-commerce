@@ -274,7 +274,7 @@ body.ocioso,body.ocioso *{cursor:none!important}
 .cb .c2 .pm{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;line-height:1.05}
 .cb .c2 .pm b{font-size:22px;font-weight:800;color:var(--c)}
 .cb .c2 .pm em{font-style:normal;font-size:11px;color:var(--text-muted)}
-.cb .c3{font-size:14px;color:var(--text-muted);white-space:nowrap}.cb .c3 b{color:var(--c);font-weight:800}
+.cb .c3{font-size:14px;color:var(--text-muted);white-space:normal;overflow-wrap:anywhere}.cb .c3 b{color:var(--c);font-weight:800}
 .cb.apoio .c2 .gr b{color:var(--text-muted)}
 .tela.entrando .cb{animation:entraFade .55s ease .2s both}
 /* Balões de acompanhamento (pontos ganhos/perdidos e meta batida): discretos, na cor do time, 10 s cada */
@@ -786,7 +786,7 @@ function pontosApoio(){
     var x = extraApoio[t.n] || 0;
     if (!x || !t.meta) return;
     if (t.n === 9) t.total = Math.max(0, t.total + x);
-    t.rodape = (t.rodape || '') + ' · Pontos <b>' + (x > 0 ? '+' : '−') + fmt(Math.abs(x)) + '</b>';
+    t.rodape = (t.rodape || '') + (t.rodape ? '<br>' : '') + 'Pontos <b>' + (x > 0 ? '+' : '−') + fmt(Math.abs(x)) + '</b>';
   });
 }
 // Distribui a altura que sobra na tela aberta: a maior parte vai para as raias e o resto fica de respiro.
@@ -960,6 +960,7 @@ function diaOutbound(snap){
   return diaComFallback(temDado, diasDasSeries(series));
 }
 var diasComDado = {};
+var turnoDoUsuario = {};   // usuario_wms → turno da escalação (competicao_times), para dividir a conferência colmeia por turno
 function renderTelaB(snap, opRes, dia){
   var el = document.getElementById('telaB'), sep = (snap||{}).separacao || {}, conf = (snap||{}).conferencia || {};
   if (!sep.checkoutDia && !conf.confCheckoutDia) { el.dataset.vazia = '1'; el.innerHTML = '<div class="vazio">Sem dados de Separação e Conferência.</div>'; return; }
@@ -974,11 +975,29 @@ function renderTelaB(snap, opRes, dia){
     : sc2 ? kpiHtml('Separado sem conferir', fmt(sc2.itens), qt(sc2.pedidos)+' pedidos', 'var(--amber)', 'var(--amber)', 'peças')
     : kpiHtml('Separado sem conferir', '—', 'aguardando o próximo Acompanhamento OP', 'var(--amber)', 'var(--amber)');
   var semHora = dia === hojeOp() ? 'Sem produção hoje ainda' : 'Sem produção neste dia';
-  // Por turno (T01 = horas 05h–14h, T02 = o resto; a hora 14 é dividida no meio do turno, então é aproximado). Conferência: só checkout (a colmeia não tem série por hora).
+  // Por turno (T01 = horas 05h–14h, T02 = o resto; a hora 14 é dividida no meio do turno, então é aproximado).
   var por = function(h){ var a = 0, b = 0; h.forEach(function(v, i){ if (i >= 5 && i <= 14) a += v; else b += v; }); return [a, b]; };
-  var pS = por(horasDoAnalitico(sep.analitico, dia, ['checkout','colmeia'])), pC = por(horasDoAnalitico(conf.analitico, dia, ['checkout']));
+  // Divide por usuário: o que a série por hora tem vai no turno da hora; o que o total do dia tem a mais (hora ainda sem série, colmeia da conferência que não tem hora) vai no turno da última hora do usuário,
+  // ou no turno da escalação dele (sem escalação: turno de agora; dia passado: T01). Assim T01 + T02 fecha com o total do dia.
+  var tSem = dia === hojeOp() ? RegrasBlack.turnoAtual(new Date()).turno : '1º Turno';
+  var divide = function(serie, an, tipos, daily){
+    var r = [0, 0], hu = {};
+    (an||[]).forEach(function(x){ if (String(x.data).slice(0,10) !== dia) return; tipos.forEach(function(t){ Object.keys(x[t]||{}).forEach(function(u){ hu[u] = hu[u] || new Array(24).fill(0); (x[t][u]||[]).forEach(function(v, i){ hu[u][i] += v || 0; }); }); }); });
+    var us = {}; Object.keys(hu).concat(Object.keys(daily)).forEach(function(u){ us[u] = 1; });
+    Object.keys(us).forEach(function(u){
+      var h = hu[u] || new Array(24).fill(0), pu = por(h), ult = -1;
+      h.forEach(function(v, i){ if (v > 0) ult = i; });
+      r[0] += pu[0]; r[1] += pu[1];
+      var resto = (daily[u] || 0) - (pu[0] + pu[1]);
+      if (resto <= 0) return;
+      var seg = ult >= 0 ? (ult >= 5 && ult <= 14 ? 0 : 1) : ((turnoDoUsuario[u] || tSem) === '2º Turno' ? 1 : 0);
+      r[seg] += resto;
+    });
+    return r;
+  };
+  var pS = divide(sep, sep.analitico, ['checkout','colmeia'], juntaObj(sc, sm)), pC = divide(conf, conf.analitico, ['checkout'], juntaObj(cc, cm));
   var linT = function(rot, v, cor){ return '<div class="lin" style="--vc:'+cor+'"><em>'+rot+'</em><span>'+fmt(v[0])+'<small>T01</small>'+fmt(v[1])+'<small>T02</small></span></div>'; };
-  var kTurno = '<div class="kpi turnos" style="--kc:var(--accent)"><span class="k">Por turno · '+(dia === hojeOp() ? 'hoje' : dia.slice(8,10)+'/'+dia.slice(5,7))+'</span>'+linT('Separação', pS, COR_SEP2)+linT('Conferência checkout', pC, COR_CONF)+'</div>';
+  var kTurno = '<div class="kpi turnos" style="--kc:var(--accent)"><span class="k">Por turno · '+(dia === hojeOp() ? 'hoje' : dia.slice(8,10)+'/'+dia.slice(5,7))+'</span>'+linT('Separação', pS, COR_SEP2)+linT('Conferência (checkout + colmeia)', pC, COR_CONF)+'</div>';
   el.innerHTML = '<div class="kpis c6">'+
     kpiHtml(rotuloDia('Separado', dia), fmt(tSep), '<span class="nb">Checkout '+qt(somaObj(sc))+'</span> · <span class="nb">Colmeia '+qt(somaObj(sm))+'</span>', COR_SEP, COR_SEP2, 'peças')+
     kpiHtml(rotuloDia('Conferido', dia), fmt(tConf), '<span class="nb">Checkout '+qt(somaObj(cc))+'</span> · <span class="nb">Colmeia '+qt(somaObj(cm))+'</span>', COR_CONF, COR_CONF, 'peças')+
@@ -1937,6 +1956,7 @@ async function carregar(){
     falhou = false;
     // Times por turno: mostra o turno do horário; se ninguém estiver escalado nele, mostra a escalação inteira.
     var cadAll = r[1].data || [], ta = RegrasBlack.turnoAtual(new Date());
+    turnoDoUsuario = {}; cadAll.forEach(function(x){ if (x.usuario_wms) turnoDoUsuario[x.usuario_wms] = x.turno; });
     var tVer = turnoEscolhido || ta.turno, outroTurno = tVer !== ta.turno;   // outro turno: só olhar (sem comemoração, hora de ouro nem balões)
     var cadT = cadAll.filter(function(x){ return x.turno === tVer; });
     if (!cadT.length) cadT = cadAll;
