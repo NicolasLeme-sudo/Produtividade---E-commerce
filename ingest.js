@@ -1553,12 +1553,13 @@ function lerInfoNf(op) {
   return o;
 }
 function agregarExpedicaoDia(data, nfs, info) {
-  var a = { data: data, pecas: 0, pedidos: 0, horas: new Array(24).fill(0), usuarios: {}, transp: {}, tipo: { checkout: [0, 0], colmeia: [0, 0], semInfo: [0, 0] } };
+  var a = { data: data, pecas: 0, pedidos: 0, horas: new Array(24).fill(0), horasPed: new Array(24).fill(0), usuarios: {}, transp: {}, tipo: { checkout: [0, 0], colmeia: [0, 0], semInfo: [0, 0] } };
   Object.keys(nfs || {}).forEach(function (id) {
     var x = nfs[id]; if (!x) return;
     var p = x[2] || 0, inf = info[id];
     a.pecas += p; a.pedidos++;
     a.horas[Math.min(23, Math.floor(x[1] / 60))] += p;   // depois da meia-noite (T02) entra na última coluna
+    a.horasPed[Math.min(23, Math.floor(x[1] / 60))]++;   // pedidos por hora (29/11: card Por turno da Expedição)
     var u = a.usuarios[x[0]] || (a.usuarios[x[0]] = [0, 0]); u[0] += p; u[1]++;
     var nt = inf ? (inf[0] || "Sem transportadora") : EXP_SEM_INFO, t = a.transp[nt] || (a.transp[nt] = [0, 0]); t[0] += p; t[1]++;
     var k = !inf ? "semInfo" : inf[1] === "M" ? "colmeia" : inf[1] === "S" ? "checkout" : "semInfo";
