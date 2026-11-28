@@ -2463,6 +2463,13 @@ async function renderPontosBlack() {
   var rT = await supabaseClient.from("competicao_pontos").select("*").gte("dia", RB.DIAS[0][0]).order("criado_em", { ascending: false });
   var lancTodos = rT.data || [];
 
+  // Janelinha "Ou vários times" (gincana e vistoria): pref = prefixo dos ids, cls = classe das caixas de marcar
+  var htmlMulti = function (pref, cls) {
+    return '<details class="pb-multi" id="' + pref + '"><summary><span id="' + pref + '-rot">Escolher times…</span></summary><div class="pb-multi-pop">' +
+      '<div class="pb-multi-acoes"><button type="button" class="btn ghost" id="' + pref + '-todos">Marcar todos</button><button type="button" class="btn ghost" id="' + pref + '-limpa">Limpar</button></div>' +
+      COMP_NUM_TIMES.concat(COMP_TIMES_APOIO).map(function (n) { return '<label><input type="checkbox" class="' + cls + '" data-n="' + n + '"> <span class="comp-dot" style="--c:var(' + COMP_TIMES[n][1] + ')"></span>' + htmlSeguro(COMP_TIMES[n][0]) + "</label>"; }).join("") +
+      '<div class="pb-multi-acoes"><button type="button" class="btn" id="' + pref + '-ok">OK</button></div></div></details>';
+  };
   // Peças comuns aos 4 cartões
   var campo = function (rotulo, html) { return '<label class="pb-campo">' + rotulo + html + "</label>"; };
   var linhaCampos = function (html) { return '<div class="comp-add" style="align-items:flex-end">' + html + "</div>"; };
@@ -2499,7 +2506,7 @@ async function renderPontosBlack() {
   caixas.vistoria.innerHTML = cartao("vistoria", "Vistoria", seletores(true) +
     '<div class="pb-check" style="grid-template-columns:repeat(auto-fit, minmax(240px, 1fr))">' + checklist + "</div>" +
     '<label class="pb-item"><input type="checkbox" id="pb-limpa"> Vistoria sem apontamento (+' + f(RB.P.vistoriaLimpa) + ")</label>" +
-    linhaCampos(campo("Observação", '<input id="pb-vis-obs" placeholder="local, corredor, quem viu">') + '<button class="btn" id="pb-btn-vistoria">Lançar vistoria</button>') +
+    linhaCampos(campo("Ou vários times", htmlMulti("pb-vmulti", "pb-vis-t")) + campo("Observação", '<input id="pb-vis-obs" placeholder="local, corredor, quem viu">') + '<button class="btn" id="pb-btn-vistoria">Lançar vistoria</button>') +
     tabelaLanc("vistoria"));
 
   // Gincanas: para os 8 times, para um time ou para o time de um colaborador (24/11)
@@ -2518,10 +2525,7 @@ async function renderPontosBlack() {
       campo("Pontos", '<input id="pb-des-pts" type="number" value="' + RB.PONTOS_DESAFIO + '">')) +
     '<div id="pb-gin-outra-box" hidden>' + linhaCampos(campo("Nome da gincana", '<input id="pb-gin-outra" placeholder="ex.: Dupla Conectada">')) + "</div>" +
     // Vários times de uma vez (27/11; 28/11 virou um campo que abre uma janelinha): marcando qualquer time, o campo "Para" é ignorado.
-    linhaCampos(campo("Para", selPara) + campo("Ou vários times", '<details class="pb-multi"><summary><span id="pb-multi-rot">Escolher times…</span></summary><div class="pb-multi-pop">' +
-      '<div class="pb-multi-acoes"><button type="button" class="btn ghost" id="pb-multi-todos">Marcar todos</button><button type="button" class="btn ghost" id="pb-multi-limpa">Limpar</button></div>' +
-      COMP_NUM_TIMES.concat(COMP_TIMES_APOIO).map(function (n) { return '<label><input type="checkbox" class="pb-gin-t" data-n="' + n + '"> <span class="comp-dot" style="--c:var(' + COMP_TIMES[n][1] + ')"></span>' + htmlSeguro(COMP_TIMES[n][0]) + "</label>"; }).join("") +
-      '<div class="pb-multi-acoes"><button type="button" class="btn" id="pb-multi-ok">OK</button></div></div></details>')) +
+    linhaCampos(campo("Para", selPara) + campo("Ou vários times", htmlMulti("pb-multi", "pb-gin-t"))) +
       '<div><button class="btn" id="pb-btn-desafio">Lançar</button></div>' +
     tabelaLanc("desafio"));
 
@@ -2576,35 +2580,42 @@ async function renderPontosBlack() {
     await renderPontosBlack(); aviso(k, ok, "ok");
   };
   document.getElementById("pb-btn-vistoria").addEventListener("click", function () {
-    var obs = document.getElementById("pb-vis-obs").value.trim(), linhas = [];
+    var obs = document.getElementById("pb-vis-obs").value.trim(), itens = [];
     caixas.vistoria.querySelectorAll(".pb-check input[data-i]").forEach(function (inp) {
       var q = Math.max(0, Math.min(9, parseInt(inp.value, 10) || 0)), c = RB.CHECKLIST[Number(inp.getAttribute("data-i"))];
-      if (q) linhas.push({ categoria: "vistoria", item: RB.GRAVIDADES[c.grav].rot + ": " + c.item + (q > 1 ? " (×" + q + ")" : ""), pontos: f(c.pts) * q, motivo: obs || null });
+      if (q) itens.push({ item: RB.GRAVIDADES[c.grav].rot + ": " + c.item + (q > 1 ? " (×" + q + ")" : ""), base: c.pts * q });
     });
     var limpa = document.getElementById("pb-limpa").checked;
-    if (limpa && linhas.length) { aviso("vistoria", "Marque itens OU vistoria sem apontamento, não os dois.", "pendente"); return; }
-    if (limpa) linhas.push({ categoria: "vistoria", item: "Vistoria sem apontamento", pontos: f(RB.P.vistoriaLimpa), motivo: obs || null });
-    if (!linhas.length) { aviso("vistoria", "Marque pelo menos um item (ou vistoria sem apontamento).", "pendente"); return; }
-    var tot = linhas.reduce(function (a, l) { return a + l.pontos; }, 0);
-    if (!confirm("Lançar vistoria do time " + COMP_TIMES[pb.time][0] + ": " + (tot > 0 ? "+" : "") + tot + " pontos?")) return;
-    gravar("vistoria", linhas, "✓ Vistoria lançada: " + (tot > 0 ? "+" : "") + tot + " pontos para o " + COMP_TIMES[pb.time][0] + ".");
+    if (limpa && itens.length) { aviso("vistoria", "Marque itens OU vistoria sem apontamento, não os dois.", "pendente"); return; }
+    if (limpa) itens.push({ item: "Vistoria sem apontamento", base: RB.P.vistoriaLimpa });
+    if (!itens.length) { aviso("vistoria", "Marque pelo menos um item (ou vistoria sem apontamento).", "pendente"); return; }
+    // Vários times (29/11): marcando times na janelinha, o campo "Time" é ignorado; os pontos de cada time seguem a regra dele (RB.pts).
+    var marcados = Array.prototype.slice.call(caixas.vistoria.querySelectorAll(".pb-vis-t:checked")).map(function (c) { return Number(c.getAttribute("data-n")); });
+    var alvos = marcados.length ? marcados : [pb.time], linhas = [];
+    alvos.forEach(function (n) { itens.forEach(function (it) { linhas.push({ time: n, categoria: "vistoria", item: it.item, pontos: RB.pts(it.base, n), motivo: obs || null }); }); });
+    var tot = linhas.reduce(function (a, l) { return a + l.pontos; }, 0), nomes = alvos.map(function (n) { return COMP_TIMES[n][0]; }).join(", ");
+    var txt = alvos.length > 1 ? alvos.length + " times (" + nomes + "): " + (tot > 0 ? "+" : "") + tot + " pontos no total" : "time " + nomes + ": " + (tot > 0 ? "+" : "") + tot + " pontos";
+    if (!confirm("Lançar vistoria para " + txt + "?")) return;
+    gravar("vistoria", linhas, "✓ Vistoria lançada: " + txt + ".");
   });
   document.getElementById("pb-gin-para").addEventListener("change", function () { pb.ginPara = this.value; });
-  (function () {   // janelinha "Ou vários times"
-    var box = caixas.gincanas.querySelector(".pb-multi"), rot = document.getElementById("pb-multi-rot");
+  var ligaMulti = function (pref, cls, cx) {   // janelinha "Ou vários times"
+    var box = document.getElementById(pref), rot = document.getElementById(pref + "-rot");
     if (!box) return;
-    var marcas = function () { return Array.prototype.slice.call(box.querySelectorAll(".pb-gin-t")); };
+    var marcas = function () { return Array.prototype.slice.call(box.querySelectorAll("." + cls)); };
     var atualiza = function () {
       var m = marcas().filter(function (c) { return c.checked; });
       rot.textContent = !m.length ? "Escolher times…" : m.length === marcas().length ? "Todos os " + m.length + " times" : m.map(function (c) { return COMP_TIMES[Number(c.getAttribute("data-n"))][0]; }).join(", ");
       box.classList.toggle("ativo", m.length > 0);
     };
     marcas().forEach(function (c) { c.addEventListener("change", atualiza); });
-    document.getElementById("pb-multi-todos").addEventListener("click", function () { marcas().forEach(function (c) { c.checked = true; }); atualiza(); });
-    document.getElementById("pb-multi-limpa").addEventListener("click", function () { marcas().forEach(function (c) { c.checked = false; }); atualiza(); });
-    document.getElementById("pb-multi-ok").addEventListener("click", function () { box.open = false; });
+    document.getElementById(pref + "-todos").addEventListener("click", function () { marcas().forEach(function (c) { c.checked = true; }); atualiza(); });
+    document.getElementById(pref + "-limpa").addEventListener("click", function () { marcas().forEach(function (c) { c.checked = false; }); atualiza(); });
+    document.getElementById(pref + "-ok").addEventListener("click", function () { box.open = false; });
     document.addEventListener("click", function (e) { if (box.open && !box.contains(e.target)) box.open = false; });
-  })();
+  };
+  ligaMulti("pb-multi", "pb-gin-t");
+  ligaMulti("pb-vmulti", "pb-vis-t");
   // "Outra gincana": abre o campo do nome (gincana nova que não está na programação).
   document.getElementById("pb-desafio").addEventListener("change", function () {
     var box = document.getElementById("pb-gin-outra-box");
