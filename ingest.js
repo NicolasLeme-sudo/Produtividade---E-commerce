@@ -1314,7 +1314,9 @@ function processarOperacaoOp(rows) {
     pedidos[pedido] = [etapa, numero(obterCampo(row, ["Qtde. Total de Produto"])), dataHoraParaMs(obterCampo(row, ["Importado em"])), semConf, semColeta,
       clTipo.indexOf("MULTI") !== -1 ? "M" : clTipo.indexOf("SINGLE") !== -1 ? "S" : "",
       numero(obterCampo(row, ["Valor Total da NF"])),   // R$ do pedido (telão da diretoria); confere 100% com o SAP
-      dataHoraParaMs(obterCampo(row, ["Faturado em"])) || null];   // quando faturou (faturado por dia, 23/11)
+      dataHoraParaMs(obterCampo(row, ["Faturado em"])) || null,   // quando faturou (faturado por dia, 23/11)
+      dataHoraParaMs(conferidoEm) || null,   // quando conferiu (29/11: saldo e meta da Expedição)
+      normalizarTexto(obterCampo(row, ["Status da Nota Fiscal"])) === "FATURADO" ? 1 : 0];   // NF faturada (sem isso não tem como expedir)
   });
   return pedidos;
 }
@@ -1580,8 +1582,49 @@ function resumoExpedicao(op) {
     Object.keys(op.expRepro[dia]).forEach(function (id) { if (nfs[id]) { rp.pecas += nfs[id][2] || 0; rp.pedidos++; } });
     a.repro = rp;
   });
+  // Meta (29/11): saldo de abertura = conferido ontem e não saiu ontem; sem faturamento (fechamento do dia, ou agora se for o dia em andamento)
+  var hojeOp = diaOperacionalIngest(new Date());
+  Object.keys(porDia).forEach(function (dia) {
+    var s = (op.expSaldo || {})[dia], fz = (op.expFecho || {})[dia];
+    if (s) porDia[dia].metaSaldo = s;
+    if (dia === hojeOp && op.expSemFatAgora && op.expSemFatAgora.dia === hojeOp) porDia[dia].semFat = { pecas: op.expSemFatAgora.pecas, pedidos: op.expSemFatAgora.pedidos, aoVivo: true };
+    else if (fz) porDia[dia].semFat = fz.semFat;
+  });
   var dias = Object.keys(porDia).sort().slice(-31).map(function (k) { return porDia[k]; });
   return { dias: dias, previsao: op.expPrev || null, kardexEm: op.kardexEm || null };
+}
+// ---- Meta da Expedição (29/11, regra do Nicolas) ----
+// Carga do dia D = conferido em D + o que foi conferido em D-1 e NÃO saiu em D-1 (saldo congelado na 1ª leitura do OP de D)
+// - pedidos sem faturamento (sem NF não tem como expedir). Não acumula dias mais antigos.
+// Do OP (etapa 4 = conferido e ainda não despachado) cada pedido traz: [7] faturado em (ms ou null) e [8] conferido em (ms ou null).
+// op.expSaldo[D]  = { pecas, pedidos, semFat: { pecas, pedidos }, em }   saldo de abertura de D (conferido em D-1 e não saiu em D-1), fixo o dia todo
+// op.expFecho[D]  = { semFat: { pecas, pedidos }, em }                    sem faturamento no fechamento de D (conferidos em D e em D-1), gravado na 1ª leitura de D+1
+// op.expSemFatAgora = { dia, pecas, pedidos }                              sem faturamento AGORA (conferidos hoje e ontem), para o dia em andamento
+function diaAnteriorISO(dia) { var d = new Date(dia + "T12:00:00"); d.setDate(d.getDate() - 1); return paraDataISOLocal(d); }
+function atualizarSaldoExp(op, agora) {
+  if (!op.pedidos) return;
+  var hoje = diaOperacionalIngest(agora), ontem = diaAnteriorISO(hoje), antes = diaAnteriorISO(ontem), por = {};
+  var amanha = (function () { var d = new Date(hoje + "T12:00:00"); d.setDate(d.getDate() + 1); return paraDataISOLocal(d); })();
+  var hh = agora.getHours(), mm = agora.getMinutes(), naJanela = hh >= 5 || (hh === 0 && mm <= 20);   // 05h00 até o fim do T02 (00h16 + folga): depois disso o faturamento da madrugada já mexeu
+  Object.keys(op.pedidos).forEach(function (p) {
+    var x = op.pedidos[p];
+    if (!x || x[0] !== 4 || !x[8]) return;   // só conferido e ainda não despachado
+    var d = diaOperacionalIngest(new Date(x[8])), k = por[d] || (por[d] = { fat: { pecas: 0, pedidos: 0 }, sem: { pecas: 0, pedidos: 0 } }), c = x[9] ? k.fat : k.sem;
+    c.pecas += x[1] || 0; c.pedidos++;
+  });
+  var z = function () { return { fat: { pecas: 0, pedidos: 0 }, sem: { pecas: 0, pedidos: 0 } }; }, pO = por[ontem] || z(), pA = por[antes] || z(), pH = por[hoje] || z();
+  var saldo = op.expSaldo || (op.expSaldo = {}), fecho = op.expFecho || (op.expFecho = {});
+  if (naJanela) {
+    // durante o dia: o saldo de amanhã (conferido hoje e ainda não despachado) e o fechamento de hoje vão sendo regravados; a última leitura até 00h20 vale
+    saldo[amanha] = { pecas: Math.round(pH.fat.pecas + pH.sem.pecas), pedidos: pH.fat.pedidos + pH.sem.pedidos, semFat: { pecas: Math.round(pH.sem.pecas), pedidos: pH.sem.pedidos }, em: Date.now() };
+    fecho[hoje] = { semFat: { pecas: Math.round(pH.sem.pecas + pO.sem.pecas), pedidos: pH.sem.pedidos + pO.sem.pedidos }, em: Date.now() };
+  }
+  if (!saldo[hoje]) {   // sem leitura na janela (robô desligado): usa o que há agora, só para não ficar sem saldo
+    saldo[hoje] = { pecas: Math.round(pO.fat.pecas + pO.sem.pecas), pedidos: pO.fat.pedidos + pO.sem.pedidos, semFat: { pecas: Math.round(pO.sem.pecas), pedidos: pO.sem.pedidos }, em: Date.now(), aprox: true };
+    if (!fecho[ontem]) fecho[ontem] = { semFat: { pecas: Math.round(pO.sem.pecas + pA.sem.pecas), pedidos: pO.sem.pedidos + pA.sem.pedidos }, em: Date.now(), aprox: true };
+  }
+  op.expSemFatAgora = { dia: hoje, pecas: Math.round(pH.sem.pecas + pO.sem.pecas), pedidos: pH.sem.pedidos + pO.sem.pedidos };
+  [saldo, fecho].forEach(function (m) { Object.keys(m).sort().slice(0, -31).forEach(function (d) { delete m[d]; }); });
 }
 function juntarExpedicao(op, exp, agora) {
   var raw = op.expNfs || {};
@@ -1661,6 +1704,7 @@ async function atualizarOperacao(novo) {
       op.backlogDias = bo;
     }
   }
+  if (novo.pedidos) atualizarSaldoExp(op, new Date());
   juntarFaturadoOp(op);
   op.resumo = resumoOperacao(op, (await lerSnapshot("config")).dias_extras);
   await salvarSnapshot("operacao", op);
