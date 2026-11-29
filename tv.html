@@ -1944,6 +1944,17 @@ if (navigator.wakeLock) { var pedeWake = function(){ navigator.wakeLock.request(
 
 /* ================= DADOS ================= */
 var forecastDe = null;   // dia em que o forecast foi buscado: renova na virada
+// 29/11: a aba ficou horas com o selo em 07:10 enquanto o banco já tinha dado novo (busca falhando ou pendurada depois de uma
+// queda do banco). Se nenhuma busca der certo por 5 min, a página se recarrega sozinha (no máx. 1x a cada 10 min, para não girar em
+// loop com o banco fora do ar).
+var ultimoOk = Date.now();
+function autoRecarrega(){
+  var chave = 'tvAutoRecarga', agora = Date.now(), ult = 0;
+  try { ult = +sessionStorage.getItem(chave) || 0; } catch(e) {}
+  if (agora - ult < 10*60000) return;
+  try { sessionStorage.setItem(chave, String(agora)); } catch(e) {}
+  location.reload();
+}
 async function carregar(){
   if (MODO_DIRETORIA && forecastDe && forecastDe !== hojeOp()) { forecastDe = hojeOp(); await carregarForecast(); }
   if (MODO_DIRETORIA && !forecastDe) forecastDe = hojeOp();
@@ -1965,7 +1976,7 @@ async function carregar(){
     if (r[0].error || r[1].error) throw (r[0].error || r[1].error);
     var pg = {}; (r[0].data || []).forEach(function(l){ pg[l.pagina] = l; if (l.atualizado_em) atualizadoEm[l.pagina] = new Date(l.atualizado_em); });
     var snap = (pg.outbound || {}).dados || {}, snapIn = (pg.inbound || {}).dados || {};
-    falhou = false;
+    falhou = false; ultimoOk = Date.now();
     // Times por turno: mostra o turno do horário; se ninguém estiver escalado nele, mostra a escalação inteira.
     var cadAll = r[1].data || [], ta = RegrasBlack.turnoAtual(new Date());
     turnoDoUsuario = {}; cadAll.forEach(function(x){ if (x.usuario_wms) turnoDoUsuario[x.usuario_wms] = x.turno; });
@@ -2042,6 +2053,7 @@ async function iniciar(){
   await carregar();
   animaEntrada(telas[atual]);          // a 1ª tela abriu vazia: a entrada roda de novo com o dado
   setInterval(carregar, REFRESH_S*1000);
+  setInterval(function(){ if (Date.now() - ultimoOk > 5*60000) autoRecarrega(); }, 60000);
   var teste = MODO_OPERACAO ? 0 : +Q.get('comemorar');
   if (TIMES_COR[teste]) { fila.push({ n:teste, pecas:META_DIA_TIME[teste] }); proximaComemoracao(); }
 }
