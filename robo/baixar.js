@@ -68,11 +68,16 @@ function calcularInicioPrimeira() {
 }
 // Horário de operação: seg–sáb a partir das 04h55; seg–sex até 00h30 da madrugada seguinte (T02 vai até 00h16);
 // sábado até 22h30 (HE de sábado: 05h–22h, uma rodada depois das 22h pega o fim). Domingo: só a madrugada de sábado não conta.
+// Black (27–29/11/2026): opera todos os dias, inclusive sábado e domingo, e a madrugada seguinte fecha o 2º turno (acaba 00h16).
+const DIAS_BLACK = ["2026-11-27", "2026-11-28", "2026-11-29"];
+function isoDia(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
 function emOperacao(agora) {
   const d = new Date(agora || Date.now()), dia = d.getDay(), m = d.getHours() * 60 + d.getMinutes();
+  const ontem = new Date(d); ontem.setDate(ontem.getDate() - 1);
   // As rodadas caem em :00 e :30; os limites passam um pouco disso para a rodada da virada ainda ser completa.
-  if (m < 35) return dia >= 2 && dia <= 6;                 // rodadas 00h00 e 00h30: fecham o 2º turno de seg–sex (acaba 00h16)
+  if (m < 35) return (dia >= 2 && dia <= 6) || DIAS_BLACK.indexOf(isoDia(ontem)) !== -1;   // rodadas 00h00 e 00h30: fecham o 2º turno de seg–sex (acaba 00h16) e dos dias da Black
   if (m < 4 * 60 + 55) return false;
+  if (DIAS_BLACK.indexOf(isoDia(d)) !== -1) return true;
   if (dia === 0) return false;
   if (dia === 6) return m < 22 * 60 + 35;                  // sábado: rodadas até 22h30 (HE vai até 22h)
   return true;
