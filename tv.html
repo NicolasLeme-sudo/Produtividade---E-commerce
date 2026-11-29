@@ -1980,6 +1980,16 @@ async function carregar(){
       MODO_OPERACAO ? Promise.resolve({ data:[] }) : sb.from('competicao_pontos').select('id, dia, turno, time, categoria, item, pontos, motivo, criado_em').gte('editado_em', new Date(Date.now() - 20*60000).toISOString())
     ]);
     if (r[0].error || r[1].error) throw (r[0].error || r[1].error);
+    // 29/11: duas abas do telão ficaram com "0 peças" porque a sessão caiu: sem sessão o banco devolve lista VAZIA (sem erro), e o telão
+    // desenhava tudo zerado. Lista vazia = falha: renova a sessão, abre o login se ela acabou e deixa a recarga automática (5 min) agir.
+    if (!(r[0].data || []).length) {
+      try {
+        var sessao = (await sb.auth.getSession()).data.session;
+        if (!sessao) document.getElementById('login').classList.add('on');
+        else await sb.auth.refreshSession();
+      } catch(e) {}
+      throw new Error('snapshots vazios: sessão sem acesso?');
+    }
     var pg = {}; (r[0].data || []).forEach(function(l){ pg[l.pagina] = l; if (l.atualizado_em) atualizadoEm[l.pagina] = new Date(l.atualizado_em); });
     var snap = (pg.outbound || {}).dados || {}, snapIn = (pg.inbound || {}).dados || {};
     falhou = false; ultimoOk = Date.now();
