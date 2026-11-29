@@ -414,7 +414,17 @@ async function acompanharPula(page, pasta, log) {
       return Array.from(document.querySelectorAll(".slick-row")).map(function (r) { const c = r.querySelectorAll(".slick-cell"); return { onda: c[1] && c[1].textContent.trim(), titulo: c[3] && c[3].textContent.trim() }; })
         .filter(function (x) { return x.onda && new RegExp(re, "i").test(x.titulo || ""); });
     }, SINAL_PULA.source);
-    for (const o of ondas) {
+    // 29/11: as 36 ondas levavam ~10 min e o black rodava sem parar, segurando a rodada de 30 min (rápido e lento) por até 10 min.
+    // Agora cada passada mede no máx. MAX_ONDAS_POR_PASSADA ondas, continuando de onde parou (rodízio): todas são medidas a cada ~30 min.
+    const MAX_ONDAS_POR_PASSADA = 12;
+    let lote = ondas;
+    if (ondas.length > MAX_ONDAS_POR_PASSADA) {
+      const ini = (acompanharPula.cursor || 0) % ondas.length;
+      lote = ondas.slice(ini, ini + MAX_ONDAS_POR_PASSADA);
+      if (lote.length < MAX_ONDAS_POR_PASSADA) lote = lote.concat(ondas.slice(0, MAX_ONDAS_POR_PASSADA - lote.length));
+      acompanharPula.cursor = (ini + MAX_ONDAS_POR_PASSADA) % ondas.length;
+    }
+    for (const o of lote) {
       try {
         for (let tent = 1; ; tent++) {   // a grade acabou de recarregar: o iframe pode ter trocado, então refaz a busca até 3 vezes
           try {
@@ -442,7 +452,7 @@ async function acompanharPula(page, pasta, log) {
         while (await x.count()) { await x.first().click({ force: true }); await page.waitForTimeout(1200); }
       } catch (e) {}
     }
-    if (ondas.length) log("   Pula: " + ondas.length + " onda(s) sinalizada(s) acompanhada(s) em " + Math.round((Date.now() - t0) / 1000) + " s");
+    if (ondas.length) log("   Pula: " + lote.length + " de " + ondas.length + " onda(s) sinalizada(s) acompanhada(s) em " + Math.round((Date.now() - t0) / 1000) + " s");
   } catch (e) { log("   Pula (acompanhamento): " + e.message.split("\n")[0]); }
 }
 
@@ -750,6 +760,8 @@ async function iniciar(cfg, log, opcoes) {
       proximo.rapido = 0; proximo.lento = 0; proximo.black = 0;       // roda tudo agora; o intervalo volta a contar daqui
     }
     for (const g of ["rapido", "lento", "black"]) {          // rápido tem prioridade; o black (Corte e Pula) vai por último
+      // o black (Corte e Pula) não começa se o rápido/lento vence em menos de 4 min: a rodada de 30 min não pode esperar por ele
+      if (g === "black" && operando && Math.min(proximo.rapido, proximo.lento) - Date.now() < 4 * MIN) continue;
       if (Date.now() >= proximo[g]) {
         proximo[g] = proximoDoRelogio(intervalo[g]);
         await grupo(g, so);
