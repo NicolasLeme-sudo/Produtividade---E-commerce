@@ -1,0 +1,73 @@
+// Vigia do robô do telão (29/11/2026): roda a cada 10 min pelo Agendador (vigia-robo.vbs, sem janela).
+// Se o robô não está rodando, ou se os dados do telão (snapshot "operacao") passam de LIMITE_MIN minutos
+// sem atualizar, desliga só o robô do telão (nunca o robô do Report, que também é robo.js mas com
+// --max-old-space-size) e liga de novo escondido. No máximo 1 religada a cada 40 min, para não entrar em
+// ciclo (a 1ª rodada depois de ligar é mais lenta). Se o Supabase não responde, não faz nada: religar não resolve.
+// Registro em vigia-robo.log.
+const fs = require("fs");
+const path = require("path");
+const { execFileSync } = require("child_process");
+const { createClient } = require("@supabase/supabase-js");
+
+const LIMITE_MIN = 45;
+const ESPERA_ENTRE_RELIGADAS_MIN = 40;
+const PASTA = __dirname;
+const ARQ_LOG = path.join(PASTA, "vigia-robo.log");
+const ARQ_ESTADO = path.join(PASTA, "vigia-estado.json");
+
+function log(t) {
+  const linha = new Date().toLocaleString("pt-BR") + "  " + t + "\n";
+  try { fs.appendFileSync(ARQ_LOG, linha); } catch (e) {}
+}
+function ps(cmd) { return execFileSync("powershell", ["-NoProfile", "-Command", cmd], { encoding: "utf8", timeout: 60000 }); }
+
+function robosDoTelao() {
+  const saida = ps("Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -match 'robo\\.js' -and $_.CommandLine -notmatch 'max-old-space' } | ForEach-Object { $_.ProcessId }");
+  return saida.split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean);
+}
+
+function religar(motivo) {
+  let estado = {};
+  try { estado = JSON.parse(fs.readFileSync(ARQ_ESTADO, "utf8")); } catch (e) {}
+  const minDesde = (Date.now() - (estado.ultima || 0)) / 60000;
+  if (minDesde < ESPERA_ENTRE_RELIGADAS_MIN) { log("precisaria religar (" + motivo + ") mas religou há " + Math.round(minDesde) + " min; espero"); return; }
+  log("RELIGANDO o robô do telão: " + motivo);
+  ps("Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -match 'robo\\.js|baixar\\.js' -and $_.CommandLine -notmatch 'max-old-space' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }");
+  ps("Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object { $_.CommandLine -match 'ChromeRobo' } | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop } catch {} }");
+  ps("Get-CimInstance Win32_Process -Filter \"Name='cmd.exe'\" | Where-Object { $_.CommandLine -match 'ligar-robo\\.bat' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }");
+  for (const t of ["robo.lock", "baixar.lock"]) { try { fs.unlinkSync(path.join(PASTA, t)); } catch (e) {} }
+  // Com a janela preta (CMD) aberta, para o Nicolas acompanhar o robô (pedido de 29/11).
+  require("child_process").spawn("cmd.exe", ["/c", "start", "Robo do Telao", "cmd", "/c", path.join(PASTA, "ligar-robo.bat")], { cwd: PASTA, detached: true, stdio: "ignore" }).unref();
+  fs.writeFileSync(ARQ_ESTADO, JSON.stringify({ ultima: Date.now(), motivo: motivo }));
+}
+
+function lerEnv() {
+  const env = {};
+  fs.readFileSync(path.join(PASTA, ".env"), "utf8").split(/\r?\n/).forEach(function (l) {
+    const m = /^([A-Z0-9_]+)=(.*)$/.exec(l.trim()); if (m) env[m[1]] = m[2].trim();
+  });
+  return env;
+}
+
+(async function () {
+  try {
+    if (!robosDoTelao().length) { religar("robô do telão não estava rodando"); return; }
+    const env = lerEnv();
+    const html = fs.readFileSync(path.join(PASTA, "..", "tv.html"), "utf8");
+    const chave = /sb_publishable_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_.-]{80,}/.exec(html)[0];
+    const sb = createClient("https://vehfchdfbukrbcedciiy.supabase.co", chave);
+    const ent = await Promise.race([
+      sb.auth.signInWithPassword({ email: env.PROD_EMAIL, password: env.PROD_SENHA }),
+      new Promise(function (_, rej) { setTimeout(function () { rej(new Error("Supabase não respondeu em 40 s")); }, 40000); })
+    ]);
+    if (ent.error) throw ent.error;
+    const r = await sb.from("dashboard_snapshots").select("atualizado_em").eq("pagina", "operacao").single();
+    if (r.error) throw r.error;
+    const idade = Math.round((Date.now() - new Date(r.data.atualizado_em)) / 60000);
+    if (idade > LIMITE_MIN) religar("dados do telão com " + idade + " min (limite " + LIMITE_MIN + ")");
+    else log("ok · dados com " + idade + " min");
+  } catch (e) {
+    log("não consegui conferir (" + String(e.message || e).split("\n")[0] + "); não religo");
+  }
+  process.exit(0);
+})();
