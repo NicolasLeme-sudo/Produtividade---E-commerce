@@ -32,13 +32,15 @@ function religar(motivo) {
   const minDesde = (Date.now() - (estado.ultima || 0)) / 60000;
   if (minDesde < ESPERA_ENTRE_RELIGADAS_MIN) { log("precisaria religar (" + motivo + ") mas religou há " + Math.round(minDesde) + " min; espero"); return; }
   log("RELIGANDO o robô do telão: " + motivo);
+  // Grava ANTES de mexer: se um dos passos abaixo estourar o tempo (o powershell deste PC às vezes demora), o estado
+  // já vale e o vigia não religa de novo 10 min depois (29/11: religou a cada 10 min e nenhuma rodada terminava).
+  fs.writeFileSync(ARQ_ESTADO, JSON.stringify({ ultima: Date.now(), motivo: motivo }));
   ps("Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -match 'robo\\.js|baixar\\.js' -and $_.CommandLine -notmatch 'max-old-space' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }");
   ps("Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object { $_.CommandLine -match 'ChromeRobo' } | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop } catch {} }");
   ps("Get-CimInstance Win32_Process -Filter \"Name='cmd.exe'\" | Where-Object { $_.CommandLine -match 'ligar-robo\\.bat' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }");
   for (const t of ["robo.lock", "baixar.lock"]) { try { fs.unlinkSync(path.join(PASTA, t)); } catch (e) {} }
   // Com a janela preta (CMD) aberta, para o Nicolas acompanhar o robô (pedido de 29/11).
   require("child_process").spawn("cmd.exe", ["/c", "start", "Robo do Telao", "cmd", "/c", path.join(PASTA, "ligar-robo.bat")], { cwd: PASTA, detached: true, stdio: "ignore" }).unref();
-  fs.writeFileSync(ARQ_ESTADO, JSON.stringify({ ultima: Date.now(), motivo: motivo }));
 }
 
 function lerEnv() {
