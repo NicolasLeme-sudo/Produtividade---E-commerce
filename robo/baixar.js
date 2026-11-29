@@ -63,7 +63,14 @@ function calcularInicioPrimeira() {
   const ontem = diaOperacional(new Date()); ontem.setDate(ontem.getDate() - 1);
   const limite = diaOperacional(new Date()); limite.setDate(limite.getDate() - 10);
   let d = ontem;
-  try { const u = diaOperacional(fs.readFileSync(ARQ_ULTIMA, "utf8").trim()); if (!isNaN(u) && u < d) d = u; } catch (e) {}
+  try {
+    const bruto = new Date(fs.readFileSync(ARQ_ULTIMA, "utf8").trim());
+    const u = diaOperacional(bruto);
+    if (!isNaN(u) && u < d) d = u;
+    // 29/11: se já rodou hoje (a partir das 05h), o dia de ontem está fechado: religar não precisa voltar a ontem
+    // (exportar 2 dias deixava a rodada lenta e estourava o tempo do WMS, atrasando o telão em 2 h).
+    else if (!isNaN(u) && +u === +diaOperacional(new Date()) && bruto.getHours() >= 5) d = u;
+  } catch (e) {}
   return d < limite ? limite : d;
 }
 // Horário de operação: seg–sáb a partir das 04h55; seg–sex até 00h30 da madrugada seguinte (T02 vai até 00h16);
@@ -113,16 +120,16 @@ function hora() {
 const ATUALIZAR_GRID = "#DynamicGrid_refresh";
 const ATUALIZAR_NAVEGACAO = "#AdvancedNavegationBar_refresh";
 
-async function datasParametros(page, idIni, idFim, ini, fim) {
-  await preencher(page, idIni, ddmmaaaa(ini));
-  await preencher(page, idFim, ddmmaaaa(fim));
+async function datasParametros(page, idIni, idFim, ini, fim, rotIni, rotFim) {
+  await preencher(page, idIni, ddmmaaaa(ini), rotIni);
+  await preencher(page, idFim, ddmmaaaa(fim), rotFim);
   await page.getByRole("button", { name: "Executar" }).click();
 }
 
 const TELAS = [
   { id: "separacao", nome: "Separação", grupo: "rapido", busca: "anali", item: "Produtividade de Separação", refresh: ATUALIZAR_GRID,
     chave: function () { return ddmmaaaa(inicioDoDia()) + "-" + ddmmaaaa(hoje()); },
-    filtros: function (p) { return datasParametros(p, "#ParametersDialog_data_inicio", "#ParametersDialog_data_fim", inicioDoDia(), hoje()); } },
+    filtros: function (p) { return datasParametros(p, "#ParametersDialog_data_inicio", "#ParametersDialog_data_fim", inicioDoDia(), hoje(), "DataInicial", "DataFinal"); } },
   { id: "packing", nome: "Packing Analítico", grupo: "rapido", busca: "anali", item: "Produtividade de Packing Anal", refresh: ATUALIZAR_GRID,
     chave: function () { return ddmmaaaa(inicioDoDia()) + "-" + ddmmaaaa(hoje()); },
     filtros: function (p) { return datasParametros(p, "#ParametersDialog_Data_Inicio", "#ParametersDialog_Data_Fim", inicioDoDia(), hoje()); } },
@@ -265,9 +272,20 @@ function inicioItensNf(st) {
 }
 
 /* ---------------- ações na página ---------------- */
-async function preencher(page, seletor, valor) {
-  const campo = page.locator(seletor + ":visible").first();
-  await campo.waitFor({ timeout: 20000 });
+async function preencher(page, seletor, valor, rotulo) {
+  let campo = page.locator(seletor + ":visible").first();
+  try { await campo.waitFor({ timeout: rotulo ? 10000 : 20000 }); }
+  catch (e) {
+    // 29/11: o WMS mudou os ids do formulário de parâmetros da Separação (rótulos DataInicial/DataFinal) e o robô
+    // ficou sem baixar. Reserva: acha o campo pelo rótulo da linha; se também falhar, registra os ids que existem.
+    if (!rotulo) throw e;
+    campo = page.locator('xpath=//label[contains(normalize-space(.),"' + rotulo + '")]/following::input[not(@type="hidden")][1]').first();
+    try { await campo.waitFor({ timeout: 10000 }); }
+    catch (e2) {
+      const ids = await page.locator("input:visible").evaluateAll(function (l) { return l.map(function (x) { return x.id; }).join(","); }).catch(function () { return "?"; });
+      throw new Error("campo " + seletor + " / rótulo " + rotulo + " não achado; inputs visíveis: " + ids);
+    }
+  }
   await campo.fill(valor);
   if ((await campo.inputValue()) !== valor) {      // reserva: seleciona tudo e digita
     await campo.click({ clickCount: 3 });
@@ -568,6 +586,7 @@ async function iniciar(cfg, log, opcoes) {
         await esperarCarregar(aba.page);
       }
       const salvo = (await exportar(aba.page, tela, cfg.PASTA)).salvo;
+      st.falhasSeguidas = 0;
       const fim = salvo.then(function (arq) {
         pendentes.delete(fim);
         log("Baixado " + tela.nome + " em " + Math.round((Date.now() - t0) / 1000) + " s · " + path.basename(arq));
@@ -640,6 +659,22 @@ async function iniciar(cfg, log, opcoes) {
       aba = abas[tela.id];
       if (aba && !aba.page.isClosed()) await printErro(aba.page, tela);
       if (aba) aba.chave = null;     // no próximo ciclo refaz a aba
+      // 29/11: o WMS respondeu "Já existe uma atualização em andamento" / "Não foi possível processar" e o aviso
+      // ficou preso na aba: todas as rodadas seguintes falharam por 2 h, sem ninguém para religar. Agora fecha o aviso,
+      // descarta a aba (a próxima abre uma nova) e, com 3 falhas seguidas, reinicia o Chrome (no máx. 1x a cada 20 min).
+      if (!(e instanceof ErroLogin)) {
+        if (aba && !aba.page.isClosed()) {
+          await fecharAvisoErro(aba.page).catch(function () {});
+          try { await aba.page.close({ runBeforeUnload: false }); } catch (x) {}
+          delete abas[tela.id];
+        }
+        st.falhasSeguidas = (st.falhasSeguidas || 0) + 1;
+        if (st.falhasSeguidas >= 3 && Date.now() - (st.ultimoReinicio || 0) > 20 * 60000) {
+          st.falhasSeguidas = 0; st.ultimoReinicio = Date.now();
+          log("   auto-cura: 3 falhas seguidas no WMS, reiniciando o Chrome do robô");
+          try { await reiniciarChrome(); } catch (x) { log("   auto-cura falhou: " + x.message.split("\n")[0]); }
+        }
+      }
       // Aba que não respondeu ao atualizar (travou com o WMS cheio): fecha e abre uma nova na hora, uma vez só.
       if (!(e instanceof ErroLogin) && st.passo === "atualizar" && !refazendo) {
         log("   aba " + tela.nome + " travada no atualizar (" + e.message.split("\n")[0] + "): fechando e abrindo de novo");
