@@ -142,7 +142,7 @@ function cenaCapa(){
   return '<div class="cv cv-capa" style="--tc:#F6BD00">'+fundo()+parcial('X')+
     '<div class="ey2">Missão Black 2026 · 27, 28 e 29/11</div><div class="cv-h1row"><h1 class="disp">Resul<em>tados</em></h1>'+
     '<div class="cv-fonte"><button data-turno="1" class="'+(TSEL===1?'on':'')+'">1º Turno</button><button data-turno="2" class="'+(TSEL===2?'on':'')+'">2º Turno</button></div></div>'+
-    '<p>Três dias de corrida, <b>'+totalTimes()+' times</b> do E-commerce e da Distribuidora. Hora de conhecer os <b>campeões do '+turnoNome(TSEL)+'</b>.</p>'+
+    '<p>Três dias de corrida, <b>'+totalTimes()+' times</b> do E-commerce e da Distribuidora. Hora de conhecer os <b>campeões do '+turnoNome(TSEL)+'</b>.</p>'+pecasTotal()+
     '<div class="go">Clique para começar ›</div>'+
     '<div class="desfile"><div class="pista"></div>'+des+'</div></div>';
 }
@@ -199,7 +199,12 @@ function cenaFim(){
   });usarFonte('E');
   return '<div class="cv cv-fim" style="--tc:#F6BD00">'+fundo()+parcial('X')+
     '<div class="ey2">Missão Black 2026 · '+turnoNome(TSEL)+'</div><h1 class="disp">Parabéns, campeões!</h1>'+
-    '<div class="tot">'+big+'</div><div class="fimgrid f4r">'+cards+'</div></div>';
+    '<div class="tot">'+big+'</div>'+pecasTotal()+'<div class="fimgrid f4r">'+cards+'</div></div>';
+}
+// Total de peças do E-commerce no turno escolhido (separação + conferência, 27 a 29/11). Só o total: por time não aparece (gera dúvida).
+function pecasTotal(){
+  var E=RES.turnos[TSEL]&&RES.turnos[TSEL].E;if(!E||!E.pecas)return '';
+  return '<div style="position:relative;inset:auto;z-index:2;margin:14px 0 6px;font-size:22px;color:var(--fg)">Time do E-commerce produziu <b style="color:#F6BD00;font-size:30px">'+fmt(E.pecas)+'</b> peças em 3 dias</div>';
 }
 
 /* ---- animação ---- */
