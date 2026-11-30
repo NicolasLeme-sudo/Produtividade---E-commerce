@@ -36,6 +36,9 @@ const ORDEM_SEG = ['checkout', 'vestuario', 'colmeia'];
     const ac = RB.acumulado(pls);
     // Peças produzidas (separação + conferência) de cada time na soma dos dias da Black (só até ontem: RB.DIAS vai até 29/11)
     const pecas = {}; pls.forEach(pl => pl.linhas.forEach(x => { pecas[x.n] = (pecas[x.n] || 0) + (x.pecas || 0); }));
+    // Produção de login fora da escalação (Diego, Livia…) lançada como ajuste por piso: também é peça produzida pelo time
+    lanc.filter(l => l.turno === turno && dias.includes(l.dia) && l.categoria === 'ajuste' && /^Separação de login fora da escalação/.test(l.motivo || ''))
+      .forEach(l => { pecas[l.time] = (pecas[l.time] || 0) + (l.pontos || 0); });
     const rank = Object.keys(ac).map(n => ({ n: +n, cor: COR[n], seg: SEG[RB.grupoDoTime ? RB.grupoDoTime(+n) : 'checkout'], total: ac[n].total, pecas: Math.round(pecas[n] || 0) })).sort((x, y) => y.total - x.total);
     rank.forEach((r, i) => { r.pos = i + 1; });
     const campeoes = ORDEM_SEG.map(g => rank.find(r => r.seg === SEG[g])).filter(Boolean);
