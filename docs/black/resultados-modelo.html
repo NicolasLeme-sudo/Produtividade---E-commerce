@@ -181,10 +181,10 @@ function cenaFim(){
     '<div class="ey2">Missão Black 2026 · '+turnoNome(TSEL)+'</div><h1 class="disp">Parabéns, campeões!</h1>'+
     '<div class="tot">'+big+'</div>'+pecasTurma()+'<div class="fimgrid f4r">'+cards+'</div></div>';
 }
-// Total de peças produzidas pela turma do E-commerce no turno escolhido (separação + conferência, 27 a 29/11)
+// Total de peças produzidas pelo time do E-commerce no turno escolhido (separação + conferência, 27 a 29/11)
 function pecasTurma(){
   var E=RES.turnos[TSEL]&&RES.turnos[TSEL].E;if(!E||!E.pecas)return '';
-  return '<div style="position:relative;inset:auto;z-index:2;margin:14px 0 6px;font-size:22px;color:var(--fg)">Turma do E-commerce produziu <b style="color:#F6BD00;font-size:30px">'+fmt(E.pecas)+'</b> peças em 3 dias</div>';
+  return '<div style="position:relative;inset:auto;z-index:2;margin:14px 0 6px;font-size:22px;color:var(--fg)">Time do E-commerce produziu <b style="color:#F6BD00;font-size:30px">'+fmt(E.pecas)+'</b> peças em 3 dias</div>';
 }
 
 /* ---- animação ---- */
