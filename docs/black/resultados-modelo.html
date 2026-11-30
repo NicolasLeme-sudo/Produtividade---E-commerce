@@ -126,7 +126,7 @@ function cenaCapa(){
   return '<div class="cv cv-capa" style="--tc:#F6BD00">'+fundo()+parcial('X')+
     '<div class="ey2">Missão Black 2026 · 27, 28 e 29/11</div><div class="cv-h1row"><h1 class="disp">Resul<em>tados</em></h1>'+
     '<div class="cv-fonte"><button data-turno="1" class="'+(TSEL===1?'on':'')+'">1º Turno</button><button data-turno="2" class="'+(TSEL===2?'on':'')+'">2º Turno</button></div></div>'+
-    '<p>Três dias de corrida, <b>'+totalTimes()+' times</b> do E-commerce e da Distribuidora. Hora de conhecer os <b>campeões do '+turnoNome(TSEL)+'</b>.</p>'+pecasTurma()+
+    '<p>Três dias de corrida, <b>'+totalTimes()+' times</b> do E-commerce e da Distribuidora. Hora de conhecer os <b>campeões do '+turnoNome(TSEL)+'</b>.</p>'+
     '<div class="go">Clique para começar ›</div>'+
     '<div class="desfile"><div class="pista"></div>'+des+'</div></div>';
 }
@@ -137,9 +137,9 @@ function cenaPod(f,tu){
   var ordem=m>=3?[1,0,2]:m===2?[1,0]:[0];
   var cols=ordem.map(function(i){var r=top[i];
     return '<div class="pd-col hid'+(i===0?' win':'')+'" data-p="'+i+'" style="--tc:'+HEX[r.cor]+';--md:'+med[i]+'"><div class="pd-info">'+(i===0?'<div class="pd-trof">🏆</div>':'')+
-      '<div class="pd-carbox">'+carHTML(r.cor,112,230)+'</div><div class="pd-tn disp">'+nomeCor(r.cor)+'</div><div class="pd-pt"><b data-v="'+r.total+'">'+fmt(r.total)+'</b><span>pontos</span></div>'+(r.pecas?'<div class="pd-seg">'+fmt(r.pecas)+' peças produzidas</div>':'')+'<div class="pd-seg">'+r.seg+'</div></div>'+
+      '<div class="pd-carbox">'+carHTML(r.cor,112,230)+'</div><div class="pd-tn disp">'+nomeCor(r.cor)+'</div><div class="pd-pt"><b data-v="'+r.total+'">'+fmt(r.total)+'</b><span>pontos</span></div><div class="pd-seg">'+r.seg+'</div></div>'+
       '<div class="pd-block" style="height:'+alt[i]+'px"><span class="disp">'+(i+1)+'º</span></div></div>'}).join('');
-  var rows=rest.map(function(r,i){return '<div class="pd-row hid" style="--tc:'+HEX[r.cor]+'"><span class="rn">'+(i+4)+'º</span><span class="rc">'+carHTML(r.cor,30,58,'parado')+'</span><div class="rt"><b>'+nomeCor(r.cor)+'</b><small>'+r.seg+(r.pecas?' · '+fmt(r.pecas)+' peças':'')+'</small></div><span class="rp">'+fmt(r.total)+'</span></div>'}).join('');
+  var rows=rest.map(function(r,i){return '<div class="pd-row hid" style="--tc:'+HEX[r.cor]+'"><span class="rn">'+(i+4)+'º</span><span class="rc">'+carHTML(r.cor,30,58,'parado')+'</span><div class="rt"><b>'+nomeCor(r.cor)+'</b><small>'+r.seg+'</small></div><span class="rp">'+fmt(r.total)+'</span></div>'}).join('');
   var ask=f==='D'?'O melhor time da <b>Distribuidora</b> nos 3 dias da Black':'Os 3 times com mais pontos nos <b>3 dias da Black</b>';
   return '<div class="cv cv-pod" style="--tc:#F6BD00">'+fundo()+
     '<div class="cv-top"><span class="cv-ey">'+nomeFonte(f)+' · <b>'+turnoTxt(tu)+'</b></span>'+parcial(f)+'</div>'+
@@ -179,12 +179,7 @@ function cenaFim(){
   });usarFonte('E');
   return '<div class="cv cv-fim" style="--tc:#F6BD00">'+fundo()+parcial('X')+
     '<div class="ey2">Missão Black 2026 · '+turnoNome(TSEL)+'</div><h1 class="disp">Parabéns, campeões!</h1>'+
-    '<div class="tot">'+big+'</div>'+pecasTurma()+'<div class="fimgrid f4r">'+cards+'</div></div>';
-}
-// Total de peças produzidas pelo time do E-commerce no turno escolhido (separação + conferência, 27 a 29/11)
-function pecasTurma(){
-  var E=RES.turnos[TSEL]&&RES.turnos[TSEL].E;if(!E||!E.pecas)return '';
-  return '<div style="position:relative;inset:auto;z-index:2;margin:14px 0 6px;font-size:22px;color:var(--fg)">Time do E-commerce produziu <b style="color:#F6BD00;font-size:30px">'+fmt(E.pecas)+'</b> peças em 3 dias</div>';
+    '<div class="tot">'+big+'</div><div class="fimgrid f4r">'+cards+'</div></div>';
 }
 
 /* ---- animação ---- */
