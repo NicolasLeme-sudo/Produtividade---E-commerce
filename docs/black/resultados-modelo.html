@@ -316,6 +316,8 @@ function aplica(S,anim){
             if(col.classList.contains('win')){
               A(col.querySelector('.pd-trof'),[{transform:'translateY(-260px) scale(2.4)',opacity:0},{transform:'translateY(8px) scale(1)',opacity:1,offset:.7},{transform:'none',opacity:1}],{duration:900,delay:1900,easing:'ease-out',fill:'backwards'});
               setTimeout(confete,2000);
+              // Gestão de Estoque: os 3 são 1º lugar; confete em cada um e rodada extra quando o último entra
+              if(Sg.apoio&&m>1&&S.k===m){setTimeout(confete,2700);setTimeout(confete,3400)}
             }
           }
         }
