@@ -100,11 +100,61 @@ const ORDEM_SEG = ['checkout', 'vestuario', 'colmeia'];
   fs.writeFileSync(SAIDA, modelo);
   console.log('Gerado:', SAIDA, '· parcial:', parcial, '· dias:', dias.join(', '));
   Object.keys(turnos).forEach(t => { console.log(t + 'º turno · ' + turnos[t].E.pecas + ' peças'); ['E', 'D'].forEach(f => (turnos[t][f] ? turnos[t][f].segs : []).forEach(s => console.log('  ', f, s.seg + ':', s.rank.map(r => r.pos + 'º ' + r.cor + (r.total != null ? ' ' + r.total : '')).join(' · ')))); });
+  const bz = baseBrindes(turnos, pres);
+  console.log('Brindes:', JSON.stringify(bz.tot), '·', bz.arq);
   console.log('Pontos de assiduidade E-comm:', JSON.stringify(ASSID));
   Object.keys(DET).forEach(k => console.log('DISTR', k, JSON.stringify(DET[k])));
   console.log('Assiduidade (3 dias):', pres.ok, 'de', pres.tot, '· retirados dos times (mais de 1 falta):', pres.nFora, '· conferência:', pres.csv);
   Object.keys(pres.res.fora).forEach(k => console.log('   fora', k, '·', pres.res.fora[k].join(', ')));
 })().catch(e => { console.error('ERRO', e.message || e); process.exit(1); });
+
+// ---- Base de brindes (30/11) -> C:/Entrega de Arquivos/Missao_Black_2026_Brindes.xlsx
+// Assiduidade = presente nos 3 dias (+ líder do time). Premiação geral: campeão do segmento = prêmio master; demais colocados = brinde por produtividade.
+// Cada pessoa recebe no máximo 1 brinde de cada tipo; líder de mais de um time conta 1 vez (vale o melhor: master > produtividade).
+function baseBrindes(turnos, pres) {
+  const XLSX = require(RAIZ + '/robo/node_modules/xlsx');
+  const L = fs.readFileSync(ORIGEM, 'utf8').split('\n');
+  const pega = t => JSON.parse(L.find(x => x.startsWith(t)).slice(t.length).replace(/;\s*$/, ''));
+  const lider = {}; [['E', pega('var DATA=')], ['D', pega('var DATA_DISTR=')]].forEach(([f, a]) => a.forEach(T => { lider[f + '|' + T.turno + '|' + T.cor] = T.lider; }));
+  const pos = {};   // f|turno|cor -> { seg, pos }
+  Object.keys(turnos).forEach(num => ['E', 'D'].forEach(f => (turnos[num][f] ? turnos[num][f].segs : []).forEach(s => s.rank.forEach(r => { pos[f + '|' + (r.tt || num) + '|' + r.cor] = { seg: s.seg, pos: r.pos }; }))));
+  const nomeTurno = t => t === '3' ? 'ADM' : t + 'º Turno', LOC = { E: 'E-comm', D: 'DISTR' };
+  const pessoas = {};   // chave pessoa -> linha
+  const add = (k, n, funcao, ass, ger) => {
+    const [f, t, cor] = k.split('|'), p = pos[k], id = f + '|' + n.toUpperCase();
+    const prem = ger && p ? (p.pos === 1 ? 'master' : 'produtividade') : '';
+    const o = pessoas[id] || (pessoas[id] = { Local: LOC[f], Turno: nomeTurno(t), Time: cor.replace(/2$/, ''), Segmento: p ? p.seg : '', 'Colocação': p ? p.pos + 'º' : '', Nome: n, 'Função': funcao, Assiduidade: 0, Produtividade: 0, 'Prêmio master': 0 });
+    if (ass) o.Assiduidade = 1;
+    if (prem === 'master') { o['Prêmio master'] = 1; o.Produtividade = 0; }
+    else if (prem === 'produtividade' && !o['Prêmio master']) o.Produtividade = 1;
+    // líder de mais de um time: lista todos os times, segmentos e colocações
+    const tm = cor.replace(/2$/, ''), jun = (a, v) => String(a).split(' / ').includes(String(v)) ? a : a + ' / ' + v;
+    if (o._k && o._k !== k) { o.Time = jun(o.Time, tm); if (p) { o.Segmento = jun(o.Segmento, p.seg); o['Colocação'] = o['Colocação'] + ' / ' + p.pos + 'º'; } if (!o.Turno.includes(nomeTurno(t))) o.Turno += ' / ' + nomeTurno(t); }
+    o._k = o._k || k; o._t = o._t || nomeTurno(t);   // resumo conta a pessoa no 1º turno/local em que aparece
+  };
+  Object.keys(pres.dias).forEach(k => {
+    if (!pos[k]) return;   // time fora da apresentação deste turno
+    const fora = pres.res.fora[k] || [], ok = pres.res.ok[k] || [];
+    Object.keys(pres.dias[k]).forEach(n => add(k, n, 'Colaborador', ok.includes(n), !fora.includes(n)));
+    if (lider[k]) add(k, lider[k], 'Líder', true, true);
+  });
+  const linhas = Object.values(pessoas).map(o => { delete o._k; return o; }).map(o => Object.assign(o, { 'Total de brindes': o.Assiduidade + o.Produtividade + o['Prêmio master'] }))
+    .sort((a, b) => (a.Local + a.Turno + a.Segmento + a.Time + (a['Função'] === 'Líder' ? 0 : 1) + a.Nome).localeCompare(b.Local + b.Turno + b.Segmento + b.Time + (b['Função'] === 'Líder' ? 0 : 1) + b.Nome));
+  // resumo por turno e local
+  const res = {}, tot = { Assiduidade: 0, Produtividade: 0, 'Prêmio master': 0, Total: 0, Pessoas: 0 };
+  linhas.forEach(o => { const k = o._t + '|' + o.Local, r = res[k] || (res[k] = { Turno: o._t, Local: o.Local, Assiduidade: 0, Produtividade: 0, 'Prêmio master': 0, Total: 0, Pessoas: 0 });
+    ['Assiduidade', 'Produtividade', 'Prêmio master'].forEach(c => { r[c] += o[c]; tot[c] += o[c]; }); r.Total += o['Total de brindes']; tot.Total += o['Total de brindes']; if (o['Total de brindes']) { r.Pessoas++; tot.Pessoas++; } });
+  const ordemT = { '1º Turno': 1, 'ADM': 2, '2º Turno': 3 };
+  const resumo = Object.values(res).sort((a, b) => ordemT[a.Turno] - ordemT[b.Turno] || a.Local.localeCompare(b.Local));
+  resumo.push(Object.assign({ Turno: 'Total', Local: '' }, tot));
+  const wb = XLSX.utils.book_new();
+  const ws1 = XLSX.utils.json_to_sheet(resumo); ws1['!cols'] = [12, 10, 13, 14, 14, 10, 10].map(w => ({ wch: w }));
+  const ws2 = XLSX.utils.json_to_sheet(linhas.map(o => { const c = Object.assign({}, o); delete c._t; return c; })); ws2['!cols'] = [8, 10, 12, 18, 10, 40, 12, 12, 13, 14, 16].map(w => ({ wch: w })); ws2['!autofilter'] = { ref: ws2['!ref'] };
+  XLSX.utils.book_append_sheet(wb, ws1, 'Resumo'); XLSX.utils.book_append_sheet(wb, ws2, 'Base');
+  let arq = 'C:/Entrega de Arquivos/Missao_Black_2026_Brindes.xlsx';
+  try { XLSX.writeFile(wb, arq); } catch (e) { if (e.code !== 'EBUSY' && e.code !== 'EPERM') throw e; const h = new Date(); arq = arq.replace('.xlsx', '_' + String(h.getHours()).padStart(2, '0') + String(h.getMinutes()).padStart(2, '0') + '.xlsx'); XLSX.writeFile(wb, arq); }
+  return { tot, resumo, arq };
+}
 
 // ---- Assiduidade (3 dias) e permanência nos times (2+ dias; mais de 1 falta sai): escalação da convocação (E-commerce + DISTR) x relatórios do RH em C:/Leitura de Arquivos
 // 27/11 = só a lista de faltas (faltas2711.csv); 28 e 29/11 = presentes (presencas_DDMM.csv): vale ter ENTRADA (sem saída = esqueceu de bater).
