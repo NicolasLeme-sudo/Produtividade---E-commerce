@@ -70,9 +70,10 @@ const ORDEM_SEG = ['checkout', 'vestuario', 'colmeia'];
     let pts = dj[num];
     if (dr[num]) {
       pts = {};
-      Object.keys(dr[num]).forEach(cor => {
+      Object.keys(dr[num]).filter(cor => cor !== 'obs').forEach(cor => {
         const x = dr[num][cor], d = pres.dias['D|' + num + '|' + cor] || {};
-        let cc = 0; Object.keys(x.coletaConf27 || {}).forEach(n => { const p = d[n]; if (!p) throw new Error('DISTR: ' + n + ' não está na escalação de ' + cor); cc += x.coletaConf27[n] * p.filter(Boolean).length; });
+        // comum = produção da turma dividida igual entre os times (T02: folha de 2 dias projetada para 3)
+        let cc = x.comum || 0; Object.keys(x.coletaConf27 || {}).forEach(n => { const p = d[n]; if (!p) throw new Error('DISTR: ' + n + ' não está na escalação de ' + cor); cc += x.coletaConf27[n] * p.filter(Boolean).length; });
         const rs = Object.values(x.ressup || {}).reduce((s, v) => s + v.reduce((a, b) => a + b, 0), 0), a = assid('D', num, cor), vi = x.vistoria || 0;
         pts[cor] = Math.round(cc + rs + a + vi); DET[num + ' ' + cor] = { coletaConf: cc, ressup: rs, assid: a, vistoria: vi, total: pts[cor] };
       });
