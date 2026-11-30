@@ -1971,7 +1971,7 @@ async function carregar(){
       sb.from('competicao_times').select('*'),
       sb.from('dashboard_snapshots').select('resumo:dados->resumo, atualizado_em').eq('pagina', 'operacao').maybeSingle(),
       sb.from('competicao_hora_ouro').select('dia, turno, hora, meta_piso, meta_colmeia'),
-      MODO_OPERACAO ? Promise.resolve({ data:[] }) : sb.from('competicao_pontos').select('id, dia, turno, time, categoria, item, pontos, motivo, criado_em').eq('dia', RegrasBlack.turnoAtual(new Date()).dia).eq('turno', RegrasBlack.turnoAtual(new Date()).turno),
+      MODO_OPERACAO ? Promise.resolve({ data:[] }) : sb.from('competicao_pontos').select('id, dia, turno, time, categoria, item, pontos, motivo, criado_em').gte('dia', RegrasBlack.DIAS[0][0]),   // 30/11: todos os dias da Black (o dia/turno visto filtra abaixo)
       // Corte e Pula do robô (estoque.black): só o telão da Black lê; operação e diretoria não fazem esta chamada
       MODO_OPERACAO ? Promise.resolve({ data:null }) : sb.from('dashboard_snapshots').select('black:dados->black').eq('pagina', 'estoque').maybeSingle(),
       // 28/11: edições/estornos de OUTRO dia ou turno também viram balão (lançados nos últimos 20 min); não entram no placar de hoje
@@ -2006,7 +2006,10 @@ async function carregar(){
     document.getElementById('telaA').dataset.dia = diaOut;
     var telaGDia = document.getElementById('telaG'); if (telaGDia) telaGDia.dataset.dia = diaOut;
     var c = modoSoma() ? calcularCompeticaoDias(snap, cadT, diasSoma, cadAll) : calcularCompeticao(snap, cadT, diaOut, cadAll);
-    if (!MODO_OPERACAO && !outroTurno && ehHoje() && !modoSoma() && !r[4].error) somaLancamentos(c, r[4].data || []);
+    // 30/11: os lançamentos (gincanas, vistorias, ajustes) valem também ao ver um dia/turno passado; antes só entravam no turno de agora.
+    var lancTodos = r[4].error ? [] : (r[4].data || []);
+    var lancDoTurno = function(d, t){ return lancTodos.filter(function(l){ return l.dia === d && l.turno === t; }); };
+    if (!MODO_OPERACAO && !modoSoma() && !r[4].error) somaLancamentos(c, lancDoTurno(diaOut, tVer));
     var ouros = r[3].error ? [] : (r[3].data || []);
     var doTurno = function(x){ return !turnoTela || x.turno === turnoTela; };
     ouroAtivo = MODO_OPERACAO || !ehHoje() || modoSoma() || outroTurno ? null : ouros.filter(function(x){ return x.dia === ta.dia && doTurno(x) && x.hora === new Date().getHours(); })[0] || null;
@@ -2033,7 +2036,7 @@ async function carregar(){
     ultimoDesenho = { c: c, snap: snap, snapIn: snapIn, diaOut: diaOut, res: op && op.resumo, blk: blk };
     desenharTelas();
     if (!MODO_OPERACAO && !outroTurno) verificaMetas(c);
-    if (!MODO_OPERACAO && !outroTurno && ehHoje() && !modoSoma() && !r[4].error) verificaBaloes(c, cadT, juntaLanc(juntaLanc(r[4].data || [], (r[6] && !r[6].error && r[6].data) || []), (r[7] && !r[7].error && r[7].data) || []), ouros.filter(function(x){ return x.dia === ta.dia && x.turno === ta.turno; }), snap, ta);
+    if (!MODO_OPERACAO && !outroTurno && ehHoje() && !modoSoma() && !r[4].error) verificaBaloes(c, cadT, juntaLanc(juntaLanc(lancDoTurno(ta.dia, ta.turno), (r[6] && !r[6].error && r[6].data) || []), (r[7] && !r[7].error && r[7].data) || []), ouros.filter(function(x){ return x.dia === ta.dia && x.turno === ta.turno; }), snap, ta);
     if (telas[atual].dataset.vazia) mostraTela(proximaTela(1));
   } catch(e) {
     console.error('Telão: falha ao buscar dados', e); falhou = true;   // mantém o último dado na tela, com o selo vermelho
