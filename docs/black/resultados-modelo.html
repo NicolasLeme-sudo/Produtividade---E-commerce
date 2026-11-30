@@ -78,6 +78,8 @@ i.cf{position:absolute;top:-30px;width:10px;height:16px;border-radius:2px;z-inde
 .pd-meta{max-width:250px;line-height:1.4;letter-spacing:1.5px;margin-top:6px}
 .pr-big{position:relative;z-index:3;margin-top:48px;display:flex;flex-direction:column;align-items:center}
 .pr-big b{font-family:'Anton',Impact,sans-serif;font-weight:400;font-size:150px;line-height:1;color:#4CC38A;text-shadow:0 6px 40px rgba(76,195,138,.45)}
+.pr-segs{position:relative;z-index:3;margin-top:56px;display:flex;flex-wrap:wrap;justify-content:center;gap:14px;max-width:1000px}
+.pr-segs span{font-size:18px;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:#0A1422;background:var(--gold);border-radius:999px;padding:10px 22px;box-shadow:0 0 24px rgba(246,189,0,.35)}
 .pr-big span{font-size:20px;letter-spacing:4px;text-transform:uppercase;color:var(--muted);font-weight:700;margin-top:6px}
 </style></head><body>
 <div id="vC"><div id="cstage"></div><div id="cnav"><button id="cpt" title="Cena anterior (↑)">«</button><button id="cpv" title="Voltar (←)">‹</button><span id="cct"></span><button id="cnx" title="Avançar (→ ou clique)">›</button><button id="cnt" title="Próxima cena (↓)">»</button><span class="div"></span><button id="cmn" title="Ir para (T)">☰<span>Cenas</span></button><button id="cfs" title="Tela cheia (F)"></button></div><div id="cmenu" hidden></div><div id="ctoast"></div></div>
@@ -130,7 +132,11 @@ function presTimes(){var P=(RES.pres||{}).ok||{},out=[];
   return out}
 function montaPassos(){
   BLOCOS=blocos();PRES=presTimes();STEPS=[{t:'capa',key:'capa',m:'Abertura'}];
-  // 30/11: por segmento -> pódio (todas as posições) -> convocação do campeão -> próximo segmento
+  // 30/11 (ordem final): 1) brindes por assiduidade (presentes nos 3 dias) -> 2) premiação geral (maior brinde no fim)
+  if(PRES.length){STEPS.push({t:'presi',key:'presi',m:'Brindes por assiduidade'});
+    PRES.forEach(function(P,pi){var key='p'+pi;STEPS.push({t:'carro',f:P.f,tu:TSEL,pres:pi,key:key},{t:'grp',f:P.f,tu:TSEL,pres:pi,gi:0,key:key})})}
+  STEPS.push({t:'geral',key:'geral',m:'Premiação geral'});
+  // por segmento -> pódio (todas as posições) -> convocação do campeão (quem veio 2+ dias) -> próximo segmento
   BLOCOS.forEach(function(B){
     B.R.segs.forEach(function(Sg,si){
       var n=Sg.rank.length,m=Math.min(MAXPOD,n),kmax=m+(n>m?1:0),nf=B.f==='D'?'Distr. · ':'';
@@ -142,10 +148,8 @@ function montaPassos(){
       });
     });
   });
-  if(PRES.length){STEPS.push({t:'presi',key:'presi',m:'Brindes por assiduidade'});
-    PRES.forEach(function(P,pi){var key='p'+pi;STEPS.push({t:'carro',f:P.f,tu:TSEL,pres:pi,key:key},{t:'grp',f:P.f,tu:TSEL,pres:pi,gi:0,key:key})})}
   STEPS.push({t:'fim',key:'fim',m:'Encerramento'});
-  MARCOS=STEPS.map(function(S,i){return (S.t==='capa'||S.t==='presi'||S.t==='carro'||S.t==='fim'||(S.t==='pod'&&S.k===0))?i:-1}).filter(function(i){return i>=0});
+  MARCOS=STEPS.map(function(S,i){return (S.t==='capa'||S.t==='presi'||S.t==='geral'||S.t==='carro'||S.t==='fim'||(S.t==='pod'&&S.k===0))?i:-1}).filter(function(i){return i>=0});
 }
 function seg(S){return RES.turnos[S.tu][S.f].segs[S.si]}
 function campeao(S){var Sg=seg(S);return Sg.rank[Sg.conv[S.ci]]}
@@ -165,7 +169,7 @@ function cenaCapa(){
   return '<div class="cv cv-capa" style="--tc:#F6BD00">'+fundo()+parcial('X')+
     '<div class="ey2">Missão Black 2026 · 27, 28 e 29/11</div><div class="cv-h1row"><h1 class="disp">Resul<em>tados</em></h1>'+
     '<div class="cv-fonte"><button data-turno="1" class="'+(TSEL===1?'on':'')+'">1º Turno</button><button data-turno="2" class="'+(TSEL===2?'on':'')+'">2º Turno</button></div></div>'+
-    '<p>Resultado da competição entre os <b>'+totalTimes()+' times</b> do E-commerce e da Distribuidora, apurado nos três dias de operação. A seguir, os <b>campeões do '+turnoNome(TSEL)+'</b>.</p>'+pecasTotal()+
+    '<p>Resultado da competição entre os <b>'+totalTimes()+' times</b> do E-commerce e da Distribuidora, apurado nos três dias de operação. A seguir, os <b>brindes por assiduidade</b> e a <b>premiação geral do '+turnoNome(TSEL)+'</b>.</p>'+pecasTotal()+
     '<div class="go">Clique para iniciar ›</div>'+
     '<div class="desfile"><div class="pista"></div>'+des+'</div></div>';
 }
@@ -200,11 +204,19 @@ function cenaPresI(){
     '<div class="hr" style="margin-top:22px">Brindes por assiduidade</div>'+
     '<div class="gc pr-big"><b>'+fmt(tot)+'</b><span>colaboradores contemplados · '+PRES.length+' times</span></div></div>';
 }
+// Abertura da premiação geral (pódios por segmento), depois da assiduidade
+function cenaGeral(){
+  var segs=[];BLOCOS.forEach(function(B){B.R.segs.forEach(function(s){segs.push((B.f==='D'?'Distribuidora · ':'')+s.seg)})});
+  return '<div class="cv cv-turno cv-campi" style="--tc:#F6BD00">'+fundo()+
+    '<div class="ey2">Missão Black 2026 · '+turnoNome(TSEL)+'</div><h1 class="disp">Premiação <em style="font-style:normal;color:#F6BD00">geral</em></h1>'+
+    '<div class="hr" style="margin-top:22px">Classificação final por segmento · 27 a 29/11</div>'+
+    '<div class="gc pr-segs">'+segs.map(function(s){return '<span>'+esc(s)+'</span>'}).join('')+'</div></div>';
+}
 function cenaTime(S){
   var f=S.f,tu=S.tu;usarFonte(f);
   var T,C=null,Sg=null,G,num=0,ey,tk,grp,lead='',dots='',de;
   if(S.pres!=null){var P=PRES[S.pres];T=P.T;
-    G=[{nome:'Assiduidade',sc:'#4CC38A',meta:'Presença em pelo menos 2 dos 3 dias de operação',p:P.n.map(function(n){return {n:n}})}];
+    G=[{nome:'Assiduidade',sc:'#4CC38A',meta:'Presença nos 3 dias de operação',p:P.n.map(function(n){return {n:n}})}];
     ey='Brindes por assiduidade · '+nomeFonte(f)+' · <b>'+(T.turno===3?turnoDe({tt:3},tu):turnoTxt(tu))+'</b>';tk='Brindes por assiduidade';
     grp='<b style="color:var(--fg)">'+P.n.length+' colaboradores</b> contemplados';de='contemplados';
   }else{Sg=seg(S);C=campeao(S);T=achaTime(C.cor,C.tt||tu,f);G=grupos(T);
@@ -221,7 +233,7 @@ function cenaTime(S){
   }).join('');
   var pres=S.pres!=null,cor=pres?'#4CC38A':'var(--gold)';
   return '<div class="cv semanim" style="--tc:'+HEX[T.cor]+'">'+fundo()+
-    '<div class="cv-top"><span class="cv-ey">'+ey+'</span>'+parcial(f)+dots+'</div>'+
+    '<div class="cv-top"><span class="cv-ey">'+ey+'</span>'+(pres?'':parcial(f))+dots+'</div>'+
     '<div class="cv-left"><div class="cv-carbox">'+carHTML(T.cor,170,330)+'</div><div class="cv-tk" style="color:'+cor+'">'+tk+'</div><div class="cv-tn disp">'+nomeCor(T.cor)+'</div><div class="cv-grp">'+grp+'</div>'+
       lead+'<div class="cv-count"><b>0</b><span>'+de+'</span></div></div>'+
     '<div class="cv-right">'+secs+'</div></div>';
@@ -232,7 +244,7 @@ function cenaFim(){
     B.R.segs.forEach(function(Sg){Sg.conv.forEach(function(ri){var c=Sg.rank[ri];
       cards+='<div class="fc" style="--c:'+HEX[c.cor]+'"><div class="cw">'+carHTML(c.cor,50,70,'parado')+'</div><div><b>'+(Sg.apoio?'':'Time ')+nomeCor(c.cor)+'</b><small>'+Sg.seg+' · '+(B.f==='D'?'Distr.':c.tt===3?'ADM':turnoNome(B.tu))+'</small><small>'+(c.total!=null?fmt(c.total)+' pontos':'1º lugar')+'</small></div></div>'})});
   });usarFonte('E');
-  if(np)big='<div class="big" style="border-top:3px solid #4CC38A"><span>Brindes por assiduidade</span><b style="color:#4CC38A">'+fmt(np)+' colaboradores</b><span>presença em 2 ou mais dias</span></div>';
+  if(np)big='<div class="big" style="border-top:3px solid #4CC38A"><span>Brindes por assiduidade</span><b style="color:#4CC38A">'+fmt(np)+' colaboradores</b><span>presença nos 3 dias</span></div>';
   return '<div class="cv cv-fim" style="--tc:#F6BD00">'+fundo()+parcial('X')+
     '<div class="ey2">Missão Black 2026 · '+turnoNome(TSEL)+'</div><h1 class="disp">Parabéns aos campeões</h1>'+
     '<div class="tot">'+big+'</div>'+pecasTotal()+'<div class="fimgrid f4r">'+cards+'</div></div>';
@@ -279,7 +291,7 @@ function voa(el,esc0,delay,dur){
 var EZ='cubic-bezier(.2,.8,.2,1)';
 function sobe(el,d,dur){return A(el,[{opacity:0,transform:'translateY(18px)'},{opacity:1,transform:'none'}],{duration:dur||600,delay:d||0,easing:EZ,fill:'backwards'})}
 function monta(S){
-  var h=S.t==='capa'?cenaCapa():S.t==='pod'?cenaPod(S):S.t==='presi'?cenaPresI():S.t==='fim'?cenaFim():cenaTime(S);
+  var h=S.t==='capa'?cenaCapa():S.t==='pod'?cenaPod(S):S.t==='presi'?cenaPresI():S.t==='geral'?cenaGeral():S.t==='fim'?cenaFim():cenaTime(S);
   stage.innerHTML=h;cena=stage.firstChild;cenaKey=S.key;
   [].forEach.call(stage.querySelectorAll('[data-turno]'),function(x){x.onclick=function(e){e.stopPropagation();trocaTurno(+x.getAttribute('data-turno'))}});
 }
@@ -312,7 +324,7 @@ function aplica(S,anim){
       }
     }
   }
-  else if(S.t==='presi'){if(anim){setTimeout(confete,600);
+  else if(S.t==='presi'||S.t==='geral'){if(anim){if(S.t==='presi')setTimeout(confete,600);
     A(cena.querySelector('h1'),[{opacity:0,transform:'scale(1.25)',letterSpacing:'30px'},{opacity:1,transform:'none',letterSpacing:'1px'}],{duration:800,easing:EZ});
     [].forEach.call(cena.querySelectorAll('.gc'),function(g,i){A(g,[{opacity:0,transform:'translateX(-80px)'},{opacity:1,transform:'none'}],{duration:650,delay:350+i*160,easing:EZ,fill:'backwards'})})}}
   else if(S.t==='fim'){if(anim){
@@ -336,7 +348,7 @@ function aplica(S,anim){
 function rotulo(S){
   if(S.t==='capa')return 'Abertura';if(S.t==='fim')return 'Encerramento';
   var nf=S.f==='D'?'Distr. · ':'';
-  if(S.t==='pod')return nf+'Pódio '+seg(S).seg;if(S.t==='presi')return 'Brindes por assiduidade';
+  if(S.t==='pod')return nf+'Pódio '+seg(S).seg;if(S.t==='presi')return 'Brindes por assiduidade';if(S.t==='geral')return 'Premiação geral';
   if(S.pres!=null)return nf+'Assiduidade · '+nomeCor(PRES[S.pres].T.cor);
   return nf+seg(S).seg+' · '+nomeCor(campeao(S).cor);
 }

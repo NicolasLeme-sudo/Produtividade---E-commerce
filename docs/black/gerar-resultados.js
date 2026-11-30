@@ -77,11 +77,11 @@ const ORDEM_SEG = ['checkout', 'vestuario', 'colmeia'];
   fs.writeFileSync(SAIDA, modelo);
   console.log('Gerado:', SAIDA, '· parcial:', parcial, '· dias:', dias.join(', '));
   Object.keys(turnos).forEach(t => { console.log(t + 'º turno · ' + turnos[t].E.pecas + ' peças'); ['E', 'D'].forEach(f => (turnos[t][f] ? turnos[t][f].segs : []).forEach(s => console.log('  ', f, s.seg + ':', s.rank.map(r => r.pos + 'º ' + r.cor + (r.total != null ? ' ' + r.total : '')).join(' · ')))); });
-  console.log('Presença 2+ dias:', pres.ok, 'de', pres.tot, '· retirados (mais de 1 falta):', pres.nFora, '· conferência:', pres.csv);
+  console.log('Assiduidade (3 dias):', pres.ok, 'de', pres.tot, '· retirados dos times (mais de 1 falta):', pres.nFora, '· conferência:', pres.csv);
   Object.keys(pres.res.fora).forEach(k => console.log('   fora', k, '·', pres.res.fora[k].join(', ')));
 })().catch(e => { console.error('ERRO', e.message || e); process.exit(1); });
 
-// ---- Brinde de presença (2+ dos 3 dias; mais de 1 falta sai dos times): escalação da convocação (E-commerce + DISTR) x relatórios do RH em C:/Leitura de Arquivos
+// ---- Assiduidade (3 dias) e permanência nos times (2+ dias; mais de 1 falta sai): escalação da convocação (E-commerce + DISTR) x relatórios do RH em C:/Leitura de Arquivos
 // 27/11 = só a lista de faltas (faltas2711.csv); 28 e 29/11 = presentes (presencas_DDMM.csv): vale ter ENTRADA (sem saída = esqueceu de bater).
 // Nome casado por grafia aproximada (1–2 letras, abreviação, partícula), exigindo 1º e último nome iguais. Sem nome no RH = faltou 28 e 29 (fica fora).
 // Gestão de Estoque (turno ADM) entra só na apresentação do 1º turno.
@@ -116,9 +116,10 @@ function presenca() {
   }
   const nomes = T => { const s = new Set(); (function c(o) { if (Array.isArray(o)) o.forEach(c); else if (o && typeof o === 'object') { if (typeof o.n === 'string' && o.n) s.add(o.n); Object.values(o).forEach(v => typeof v === 'object' && c(v)); } })(T); return [...s]; };
   const res = {}, linhas = [['Fonte', 'Turno', 'Time', 'Nome na escalação', 'Nome no RH', 'Presença 100%', 'Motivo']], semRH = [];
-  // 30/11: brinde de presença = veio em 2 ou mais dos 3 dias (no máximo 1 falta). Mais de 1 falta = sai dos times na apresentação (inclusive da convocação dos campeões).
-  let tot = 0, ok = 0; const fora = {};
-  linhas[0] = ['Fonte', 'Turno', 'Time', 'Nome na escalação', 'Nome no RH', 'Dias presentes (de 3)', 'Ganha brinde', 'Faltas'];
+  // 30/11 (regra final): brinde por assiduidade = presente nos 3 dias. Times campeões = quem veio 2 ou mais dias;
+  // mais de 1 falta sai dos times na apresentação (inclusive da convocação dos campeões).
+  let tot = 0, ok = 0; const fora = {}, assid = {};
+  linhas[0] = ['Fonte', 'Turno', 'Time', 'Nome na escalação', 'Nome no RH', 'Dias presentes (de 3)', 'Brinde por assiduidade (3 dias)', 'Fica no time (2+ dias)', 'Faltas'];
   [['E', pega('var DATA=')], ['D', pega('var DATA_DISTR=')]].forEach(([f, arr]) => arr.forEach(T => nomes(T).forEach(n => {
     const k = canon(n), mot = [];
     // não consta em nenhum arquivo = veio na sexta e faltou sábado e domingo (confirmado pelo Nicolas 30/11)
@@ -128,10 +129,14 @@ function presenca() {
       ['2811', '2911'].forEach(d => { const dd = d.slice(0, 2) + '/11'; if (!pres[d].has(k)) mot.push('não consta ' + dd); else if (!pres[d].get(k)) mot.push('sem entrada ' + dd); });
     }
     const key = f + '|' + T.turno + '|' + T.cor, ganha = mot.length <= 1;
-    tot++; if (ganha) { ok++; (res[key] = res[key] || []).push(n); } else (fora[key] = fora[key] || []).push(n);
-    linhas.push([f === 'D' ? 'Distribuidora' : 'E-commerce', T.turno === 3 ? 'ADM' : T.turno + 'º', T.cor, n, k || '', String(3 - mot.length), ganha ? 'Sim' : 'Não', mot.join(', ')]);
+    tot++; if (!ganha) (fora[key] = fora[key] || []).push(n);
+    if (!mot.length) { ok++; (assid[key] = assid[key] || []).push(n); }
+    linhas.push([f === 'D' ? 'Distribuidora' : 'E-commerce', T.turno === 3 ? 'ADM' : T.turno + 'º', T.cor, n, k || '', String(3 - mot.length), mot.length ? 'Não' : 'Sim', ganha ? 'Sim' : 'Não', mot.join(', ')]);
   })));
-  const csv = 'C:/Entrega de Arquivos/Missao_Black_2026_Presenca.csv';
-  fs.writeFileSync(csv, '\uFEFF' + linhas.map(l => l.map(v => /[;"\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : v).join(';')).join('\r\n'));
-  return { res: { ok: res, fora }, tot, ok, semRH, csv, nFora: tot - ok };
+  let csv = 'C:/Entrega de Arquivos/Missao_Black_2026_Presenca.csv';
+  const txt = '\uFEFF' + linhas.map(l => l.map(v => /[;"\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : v).join(';')).join('\r\n');
+  // aberta no Excel (EBUSY): grava ao lado com a hora, sem parar a geração da apresentação
+  try { fs.writeFileSync(csv, txt); } catch (e) { if (e.code !== 'EBUSY' && e.code !== 'EPERM') throw e; const h = new Date(); csv = csv.replace('.csv', '_' + String(h.getHours()).padStart(2, '0') + String(h.getMinutes()).padStart(2, '0') + '.csv'); fs.writeFileSync(csv, txt); }
+  const nFora = Object.values(fora).reduce((s, l) => s + l.length, 0);
+  return { res: { ok: assid, fora }, tot, ok, semRH, csv, nFora };
 }
