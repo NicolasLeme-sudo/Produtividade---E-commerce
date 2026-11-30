@@ -29,6 +29,13 @@ const ORDEM_SEG = ['checkout', 'vestuario', 'colmeia'];
   const dias = RB.DIAS.map(d => d[0]).filter(d => d <= hoje);
 
   const turnos = {};
+  const pres = presenca();
+  // 30/11: assiduidade = regra apresentada na abertura da Black (P.assiduidadeMax = 500 × presentes ÷ escalados), calculada POR DIA e somada nos 3 dias
+  // (até 1.500 por time). Escalados = escalação da convocação; presença = relatórios do RH. Não estava no placar: entra aqui.
+  const MAXA = (RB.P && RB.P.assiduidadeMax) || 500;
+  const assid = (f, tu, cor) => { const d = pres.dias[f + '|' + tu + '|' + cor]; if (!d) return 0; const n = Object.keys(d).length;
+    return Math.round([0, 1, 2].reduce((s, i) => s + MAXA * Object.values(d).filter(x => x[i]).length / n, 0)); };
+  const ASSID = {};
   [[1, '1º Turno'], [2, '2º Turno']].forEach(([num, turno]) => {
     const cadT = cad.filter(x => x.turno === turno); if (!cadT.length) return;
     const pls = dias.map(dia => RB.placarDoDia({ c: RB.calcularCompeticao(snap, cadT, dia, cad), snap, cadastro: cadT, dia, turno, agora,
@@ -39,7 +46,8 @@ const ORDEM_SEG = ['checkout', 'vestuario', 'colmeia'];
     // Produção de login fora da escalação (Diego, Livia…) lançada como ajuste por piso: também é peça produzida pelo time
     lanc.filter(l => l.turno === turno && dias.includes(l.dia) && l.categoria === 'ajuste' && /^Separação de login fora da escalação/.test(l.motivo || ''))
       .forEach(l => { pecas[l.time] = (pecas[l.time] || 0) + (l.pontos || 0); });
-    const rank = Object.keys(ac).map(n => ({ n: +n, cor: COR[n], seg: SEG[RB.grupoDoTime ? RB.grupoDoTime(+n) : 'checkout'], total: ac[n].total, pecas: Math.round(pecas[n] || 0) })).sort((x, y) => y.total - x.total);
+    const rank = Object.keys(ac).map(n => { const a = assid('E', num, COR[n]); (ASSID['E' + num] = ASSID['E' + num] || {})[COR[n]] = a;
+      return { n: +n, cor: COR[n], seg: SEG[RB.grupoDoTime ? RB.grupoDoTime(+n) : 'checkout'], total: ac[n].total + a, assid: a, pecas: Math.round(pecas[n] || 0) }; }).sort((x, y) => y.total - x.total);
     // 30/11: um pódio por segmento (posição dentro do segmento) e convocação do campeão de cada um
     const segs = ORDEM_SEG.map(g => { const r = rank.filter(x => x.seg === SEG[g]).map((x, i) => ({ cor: x.cor, total: x.total, pos: i + 1 })); return { seg: SEG[g], rank: r, conv: [0] }; }).filter(s => s.rank.length);
     // Expedição e Gestão de Estoque não competem por pontos: cada time sozinho no 1º lugar (Gestão = turno ADM, entra nos 2 turnos)
@@ -50,18 +58,31 @@ const ORDEM_SEG = ['checkout', 'vestuario', 'colmeia'];
     if (num === 1) segs.push({ seg: 'Gestão de Estoque', apoio: true, rank: ['Corte', 'Pula', 'FIFO'].map(cor => ({ cor, total: null, pos: 1, tt: 3, meta: META[cor] })), conv: [0, 1, 2] });
     turnos[num] = { E: { segs, pecas: rank.reduce((s, r) => s + r.pecas, 0) } };
   });
-  // ---- Distribuidora: pontos genéricos de docs/black/distr-resultados.json (chaves = cor dos times da DISTR; T2 tem sufixo 2)
+  // ---- Distribuidora. Turno com dados reais em C:/Leitura de Arquivos/distr_pontos_black.json (nomes ficam fora do repositório):
+  //   1 ponto por peça = coleta + conferência de 27/11 repetida nos dias em que a pessoa veio + ressuprimento real por dia + assiduidade + vistorias (banco da DISTR).
+  // Turno sem dados reais: pontos genéricos de docs/black/distr-resultados.json (chaves = cor; T2 com sufixo 2).
   const dj = JSON.parse(fs.readFileSync(path.join(__dirname, 'distr-resultados.json'), 'utf8'));
+  const ARQ_D = 'C:/Leitura de Arquivos/distr_pontos_black.json', dr = fs.existsSync(ARQ_D) ? JSON.parse(fs.readFileSync(ARQ_D, 'utf8')) : {};
+  const distrProv = { 1: !dr[1], 2: !dr[2] }, DET = {};
   [1, 2].forEach(num => {
-    const pts = dj[num]; if (!pts) return;
+    let pts = dj[num];
+    if (dr[num]) {
+      pts = {};
+      Object.keys(dr[num]).forEach(cor => {
+        const x = dr[num][cor], d = pres.dias['D|' + num + '|' + cor] || {};
+        let cc = 0; Object.keys(x.coletaConf27 || {}).forEach(n => { const p = d[n]; if (!p) throw new Error('DISTR: ' + n + ' não está na escalação de ' + cor); cc += x.coletaConf27[n] * p.filter(Boolean).length; });
+        const rs = Object.values(x.ressup || {}).reduce((s, v) => s + v.reduce((a, b) => a + b, 0), 0), a = assid('D', num, cor), vi = x.vistoria || 0;
+        pts[cor] = Math.round(cc + rs + a + vi); DET[num + ' ' + cor] = { coletaConf: cc, ressup: rs, assid: a, vistoria: vi, total: pts[cor] };
+      });
+    }
+    if (!pts) return;
     const rank = Object.keys(pts).map(cor => ({ cor, total: pts[cor] })).sort((x, y) => y.total - x.total);
     rank.forEach((r, i) => { r.pos = i + 1; });
-    (turnos[num] = turnos[num] || {}).D = { segs: [{ seg: 'Ressuprimento', rank, conv: [0] }] };
+    (turnos[num] = turnos[num] || {}).D = { segs: [{ seg: 'Ressuprimento', rank, conv: [0] }], prov: distrProv[num] };
   });
-  const pres = presenca();
   const parcial = agora < new Date(2026, 10, 30, 0, 30);
   const p2 = n => String(n).padStart(2, '0');
-  const RES = { parcial, distrProv: !!dj.provisorio, atualizado: p2(agora.getDate()) + '/' + p2(agora.getMonth() + 1) + ' ' + p2(agora.getHours()) + 'h' + p2(agora.getMinutes()), turnos, pres: pres.res };
+  const RES = { parcial, distrProv: false, atualizado: p2(agora.getDate()) + '/' + p2(agora.getMonth() + 1) + ' ' + p2(agora.getHours()) + 'h' + p2(agora.getMinutes()), turnos, pres: pres.res };
 
   // ---- visual/dados do arquivo da convocação ----
   const L = fs.readFileSync(ORIGEM, 'utf8').split('\n');
@@ -77,6 +98,8 @@ const ORDEM_SEG = ['checkout', 'vestuario', 'colmeia'];
   fs.writeFileSync(SAIDA, modelo);
   console.log('Gerado:', SAIDA, '· parcial:', parcial, '· dias:', dias.join(', '));
   Object.keys(turnos).forEach(t => { console.log(t + 'º turno · ' + turnos[t].E.pecas + ' peças'); ['E', 'D'].forEach(f => (turnos[t][f] ? turnos[t][f].segs : []).forEach(s => console.log('  ', f, s.seg + ':', s.rank.map(r => r.pos + 'º ' + r.cor + (r.total != null ? ' ' + r.total : '')).join(' · ')))); });
+  console.log('Pontos de assiduidade E-comm:', JSON.stringify(ASSID));
+  Object.keys(DET).forEach(k => console.log('DISTR', k, JSON.stringify(DET[k])));
   console.log('Assiduidade (3 dias):', pres.ok, 'de', pres.tot, '· retirados dos times (mais de 1 falta):', pres.nFora, '· conferência:', pres.csv);
   Object.keys(pres.res.fora).forEach(k => console.log('   fora', k, '·', pres.res.fora[k].join(', ')));
 })().catch(e => { console.error('ERRO', e.message || e); process.exit(1); });
@@ -118,17 +141,19 @@ function presenca() {
   const res = {}, linhas = [['Fonte', 'Turno', 'Time', 'Nome na escalação', 'Nome no RH', 'Presença 100%', 'Motivo']], semRH = [];
   // 30/11 (regra final): brinde por assiduidade = presente nos 3 dias. Times campeões = quem veio 2 ou mais dias;
   // mais de 1 falta sai dos times na apresentação (inclusive da convocação dos campeões).
-  let tot = 0, ok = 0; const fora = {}, assid = {};
+  let tot = 0, ok = 0; const fora = {}, assid = {}, dias = {};
   linhas[0] = ['Fonte', 'Turno', 'Time', 'Nome na escalação', 'Nome no RH', 'Dias presentes (de 3)', 'Brinde por assiduidade (3 dias)', 'Fica no time (2+ dias)', 'Faltas'];
   [['E', pega('var DATA=')], ['D', pega('var DATA_DISTR=')]].forEach(([f, arr]) => arr.forEach(T => nomes(T).forEach(n => {
     const k = canon(n), mot = [];
     // não consta em nenhum arquivo = veio na sexta e faltou sábado e domingo (confirmado pelo Nicolas 30/11)
-    if (!k) { mot.push('não consta 28/11', 'não consta 29/11'); semRH.push(n); }
+    const pd = [true, true, true];   // presença por dia: 27, 28, 29
+    if (!k) { mot.push('não consta 28/11', 'não consta 29/11'); semRH.push(n); pd[1] = pd[2] = false; }
     else {
-      if (faltas.has(k)) mot.push('falta 27/11');
-      ['2811', '2911'].forEach(d => { const dd = d.slice(0, 2) + '/11'; if (!pres[d].has(k)) mot.push('não consta ' + dd); else if (!pres[d].get(k)) mot.push('sem entrada ' + dd); });
+      if (faltas.has(k)) { mot.push('falta 27/11'); pd[0] = false; }
+      ['2811', '2911'].forEach((d, i) => { const dd = d.slice(0, 2) + '/11'; if (!pres[d].has(k)) { mot.push('não consta ' + dd); pd[i + 1] = false; } else if (!pres[d].get(k)) { mot.push('sem entrada ' + dd); pd[i + 1] = false; } });
     }
     const key = f + '|' + T.turno + '|' + T.cor, ganha = mot.length <= 1;
+    (dias[key] = dias[key] || {})[n] = pd;
     tot++; if (!ganha) (fora[key] = fora[key] || []).push(n);
     if (!mot.length) { ok++; (assid[key] = assid[key] || []).push(n); }
     linhas.push([f === 'D' ? 'Distribuidora' : 'E-commerce', T.turno === 3 ? 'ADM' : T.turno + 'º', T.cor, n, k || '', String(3 - mot.length), mot.length ? 'Não' : 'Sim', ganha ? 'Sim' : 'Não', mot.join(', ')]);
@@ -138,5 +163,5 @@ function presenca() {
   // aberta no Excel (EBUSY): grava ao lado com a hora, sem parar a geração da apresentação
   try { fs.writeFileSync(csv, txt); } catch (e) { if (e.code !== 'EBUSY' && e.code !== 'EPERM') throw e; const h = new Date(); csv = csv.replace('.csv', '_' + String(h.getHours()).padStart(2, '0') + String(h.getMinutes()).padStart(2, '0') + '.csv'); fs.writeFileSync(csv, txt); }
   const nFora = Object.values(fora).reduce((s, l) => s + l.length, 0);
-  return { res: { ok: assid, fora }, tot, ok, semRH, csv, nFora };
+  return { res: { ok: assid, fora }, dias, tot, ok, semRH, csv, nFora };
 }

@@ -156,10 +156,12 @@ function campeao(S){var Sg=seg(S);return Sg.rank[Sg.conv[S.ci]]}
 function turnoDe(C,tu){return C&&C.tt===3?'ADM · '+TURNO[3].split(' · ')[1]:turnoTxt(tu)}
 var stage=document.getElementById('cstage'),vC=document.getElementById('vC'),cena=null,cenaKey='',cur=-1;
 function fundo(){return '<div class="cv-bg"></div><div class="cv-flag tp"></div><div class="cv-flag bt"></div>'}
+// DISTR provisória por turno (30/11: 1º turno com dados reais; 2º turno ainda genérico)
+function distrProv(){var D=RES.turnos[TSEL]&&RES.turnos[TSEL].D;return !!(D&&D.prov)}
 function parcial(f){
-  if(f==='D')return RES.distrProv?'<div class="cv-parcial">DISTR · dados provisórios</div>':'';
+  if(f==='D')return distrProv()?'<div class="cv-parcial">DISTR · dados provisórios</div>':'';
   if(RES.parcial)return '<div class="cv-parcial">Parcial · '+esc(RES.atualizado)+'</div>';
-  return f==='X'&&RES.distrProv?'<div class="cv-parcial">DISTR · dados provisórios</div>':'';
+  return f==='X'&&distrProv()?'<div class="cv-parcial">DISTR · dados provisórios</div>':'';
 }
 function totalTimes(){var n=0;BLOCOS.forEach(function(B){B.R.segs.forEach(function(s){n+=s.rank.length})});return n}
 
