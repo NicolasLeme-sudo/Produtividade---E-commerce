@@ -196,8 +196,8 @@ function cenaPod(S){
 function cenaPresI(){
   var tot=0;PRES.forEach(function(P){tot+=P.n.length});
   return '<div class="cv cv-turno cv-campi" style="--tc:#4CC38A">'+fundo()+
-    '<div class="ey2">Missão Black 2026 · '+turnoNome(TSEL)+'</div><h1 class="disp">Brindes por <em style="font-style:normal;color:#4CC38A">assiduidade</em></h1>'+
-    '<div class="hr" style="margin-top:22px">Colaboradores presentes em pelo menos 2 dos 3 dias de operação (27, 28 e 29/11)</div>'+
+    '<div class="ey2">Missão Black 2026 · '+turnoNome(TSEL)+'</div><h1 class="disp">Presença <em style="font-style:normal;color:#4CC38A">na Black</em></h1>'+
+    '<div class="hr" style="margin-top:22px">Brindes por assiduidade</div>'+
     '<div class="gc pr-big"><b>'+fmt(tot)+'</b><span>colaboradores contemplados · '+PRES.length+' times</span></div></div>';
 }
 function cenaTime(S){
