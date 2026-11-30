@@ -12,6 +12,9 @@ git pull origin main
 call npm.cmd install --no-audit --no-fund
 title Robo do Telao
 echo === robo ligado (feche esta janela para desligar) ===
+REM 30/11: Itens de NF passou de 70 MB e o node travava sem memoria (limite padrao 4 GB). Mais memoria via
+REM NODE_OPTIONS: a linha de comando continua "node robo.js" (o vigia separa do robo do Report pelo max-old-space).
+set NODE_OPTIONS=--max-old-space-size=8192
 node robo.js
 REM 3 = ja tinha um robo rodando: fecha esta janela sem esperar tecla
 if errorlevel 3 if not errorlevel 4 exit /b
