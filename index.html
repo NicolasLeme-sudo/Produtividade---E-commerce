@@ -926,7 +926,7 @@ svg [tabindex]:focus, svg [tabindex]:focus-visible{outline:none;}
         <div class="subsection" id="placar">
           <div class="sub-head">
             <div><h3>Placar dos times</h3></div>
-            <div class="sub-head-tools"></div>
+            <div class="sub-head-tools"><button class="btn-icon" title="Extrair gincanas e vistorias (adições e descontos de pontos)" onclick="exportarGincanasVistorias()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg></button></div>
           </div>
           <div id="bloco-placar"></div>
         </div>
@@ -1784,6 +1784,36 @@ svg [tabindex]:focus, svg [tabindex]:focus-visible{outline:none;}
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, nomeOperacao.slice(0,31));
     XLSX.writeFile(wb, 'produtividade_'+nomeOperacao+'.xlsx');
+  };
+
+  // ---------- extrair gincanas, vistorias e ajustes (competicao_pontos): um lançamento por linha + resumo por dia/turno/time ----------
+  window.exportarGincanasVistorias = async function(){
+    if (typeof XLSX === 'undefined') { alert('Biblioteca de planilha não carregou.'); return; }
+    var r = await supabaseClient.from('competicao_pontos').select('*').order('dia').order('turno').order('time').order('criado_em');
+    if (r.error) { alert('Erro ao ler os pontos: ' + r.error.message); return; }
+    var COR = { 1:'Vermelho', 2:'Azul', 3:'Verde', 4:'Amarelo', 5:'Rosa', 6:'Roxo', 7:'Laranja', 8:'Branco', 9:'Expedição', 10:'Corte', 11:'Pula', 12:'FIFO' };
+    var CAT = { desafio:'Gincana', vistoria:'Vistoria', ajuste:'Ajuste' };
+    var dBR = function(s){ return String(s || '').split('-').reverse().join('/'); };
+    var grav = function(it){ var m = /^(Leve|Média|Media|Grave|Gravíssima|Gravissima)\b/i.exec(it || ''); return m ? m[1] : ''; };
+    var qtd = function(it){ var m = /\(×(\d+)\)\s*$/.exec(it || ''); return m ? +m[1] : 1; };
+    var lanc = r.data || [];
+    var aL = [['Dia','Turno','Time','Categoria','Item','Gravidade (vistoria)','Qtd. (vistoria)','Pontos','Tipo','Motivo','Lançado por','Lançado em']];
+    lanc.forEach(function(l){
+      var v = l.categoria === 'vistoria';
+      aL.push([dBR(l.dia), l.turno, COR[l.time] || ('Time ' + l.time), CAT[l.categoria] || l.categoria, l.item || '', v ? grav(l.item) : '', v ? qtd(l.item) : '',
+        l.pontos, l.pontos < 0 ? 'Desconto' : 'Adição', l.motivo || '', String(l.registrado_email || '').replace(/@.*/, ''), l.criado_em ? new Date(l.criado_em).toLocaleString('pt-BR') : '']);
+    });
+    var res = {};
+    lanc.forEach(function(l){
+      var k = l.dia + '|' + l.turno + '|' + l.time, x = res[k] || (res[k] = { dia:l.dia, turno:l.turno, time:l.time, g:0, v:0, a:0, add:0, desc:0 });
+      if (l.categoria === 'desafio') x.g += l.pontos; else if (l.categoria === 'vistoria') x.v += l.pontos; else x.a += l.pontos;
+      if (l.pontos < 0) x.desc += l.pontos; else x.add += l.pontos;
+    });
+    var aR = [['Dia','Turno','Time','Gincanas','Vistorias','Ajustes','Adições','Descontos','Saldo']];
+    Object.keys(res).sort().forEach(function(k){ var x = res[k]; aR.push([dBR(x.dia), x.turno, COR[x.time] || ('Time ' + x.time), x.g, x.v, x.a, x.add, x.desc, x.add + x.desc]); });
+    var wb = XLSX.utils.book_new();
+    [['Resumo por time', aR], ['Lançamentos', aL]].forEach(function(a){ var ws = XLSX.utils.aoa_to_sheet(a[1]); ws['!cols'] = a[1][0].map(function(){ return { wch: 16 }; }); XLSX.utils.book_append_sheet(wb, ws, a[0]); });
+    XLSX.writeFile(wb, 'gincanas_vistorias_ecomm.xlsx');
   };
 
 
