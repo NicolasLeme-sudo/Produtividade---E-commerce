@@ -119,9 +119,9 @@ function grupos(T){
 var TSEL=1,BLOCOS,STEPS,MARCOS,PRES=[];
 function blocos(){return ['E','D'].filter(function(f){return RES.turnos[TSEL]&&RES.turnos[TSEL][f]}).map(function(f){return {f:f,tu:TSEL,R:RES.turnos[TSEL][f]}})}
 var MAXPOD=4;
-// Presença 100% do turno escolhido: times do E-commerce do turno, Gestão de Estoque (ADM) e DISTR do turno
+// Presença 100% do turno escolhido: times do E-commerce do turno, Gestão de Estoque (ADM, só no 1º turno) e DISTR do turno
 function presTimes(){var P=RES.pres||{},out=[];
-  [['E',TSEL],['E',3],['D',TSEL]].forEach(function(x){(x[0]==='D'?DATA_DISTR:DATA_E).filter(function(T){return T.turno===x[1]}).forEach(function(T){
+  (TSEL===1?[['E',1],['E',3],['D',1]]:[['E',TSEL],['D',TSEL]]).forEach(function(x){(x[0]==='D'?DATA_DISTR:DATA_E).filter(function(T){return T.turno===x[1]}).forEach(function(T){
     var n=P[x[0]+'|'+T.turno+'|'+T.cor];if(n&&n.length)out.push({f:x[0],T:T,n:n})})});
   return out}
 function montaPassos(){

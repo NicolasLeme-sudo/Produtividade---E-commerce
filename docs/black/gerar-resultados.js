@@ -47,7 +47,7 @@ const ORDEM_SEG = ['checkout', 'vestuario', 'colmeia'];
     const META = { 'Expedição': `Embarcar ${RB.META_EXPEDICAO_PCT}% do que foi conferido`, Corte: `Resolver ${RB.META_CORTE_PCT}% do que foi sinalizado como corte`,
       Pula: `No máximo ${RB.TETO_PULA_PCT}% dos itens em tela nas colmeias`, FIFO: `No máximo ${RB.TETO_FIFO_PCT}% dos itens com 2+ dias úteis` };
     segs.push({ seg: 'Expedição', apoio: true, rank: [{ cor: 'Expedição', total: null, pos: 1, meta: META['Expedição'] }], conv: [0] });
-    segs.push({ seg: 'Gestão de Estoque', apoio: true, rank: ['Corte', 'Pula', 'FIFO'].map(cor => ({ cor, total: null, pos: 1, tt: 3, meta: META[cor] })), conv: [0, 1, 2] });
+    if (num === 1) segs.push({ seg: 'Gestão de Estoque', apoio: true, rank: ['Corte', 'Pula', 'FIFO'].map(cor => ({ cor, total: null, pos: 1, tt: 3, meta: META[cor] })), conv: [0, 1, 2] });
     turnos[num] = { E: { segs, pecas: rank.reduce((s, r) => s + r.pecas, 0) } };
   });
   // ---- Distribuidora: pontos genéricos de docs/black/distr-resultados.json (chaves = cor dos times da DISTR; T2 tem sufixo 2)
@@ -77,12 +77,13 @@ const ORDEM_SEG = ['checkout', 'vestuario', 'colmeia'];
   fs.writeFileSync(SAIDA, modelo);
   console.log('Gerado:', SAIDA, '· parcial:', parcial, '· dias:', dias.join(', '));
   Object.keys(turnos).forEach(t => { console.log(t + 'º turno · ' + turnos[t].E.pecas + ' peças'); ['E', 'D'].forEach(f => (turnos[t][f] ? turnos[t][f].segs : []).forEach(s => console.log('  ', f, s.seg + ':', s.rank.map(r => r.pos + 'º ' + r.cor + (r.total != null ? ' ' + r.total : '')).join(' · ')))); });
-  console.log('Presença 100%:', pres.ok, 'de', pres.tot, '· nome não achado no RH:', pres.semRH.join(', ') || '-', '· conferência:', pres.csv);
+  console.log('Presença 100%:', pres.ok, 'de', pres.tot, '· fora de todos os arquivos do RH (faltou 28 e 29):', pres.semRH.join(', ') || '-', '· conferência:', pres.csv);
 })().catch(e => { console.error('ERRO', e.message || e); process.exit(1); });
 
 // ---- Presença 100% (brinde): escalação da convocação (E-commerce + DISTR) x relatórios do RH em C:/Leitura de Arquivos
 // 27/11 = só a lista de faltas (faltas2711.csv); 28 e 29/11 = presentes (presencas_DDMM.csv): vale ter ENTRADA (sem saída = esqueceu de bater).
-// Nome casado por grafia aproximada (1–2 letras, abreviação, partícula), exigindo 1º e último nome iguais. Sem nome no RH = fica fora e vai para conferência.
+// Nome casado por grafia aproximada (1–2 letras, abreviação, partícula), exigindo 1º e último nome iguais. Sem nome no RH = faltou 28 e 29 (fica fora).
+// Gestão de Estoque (turno ADM) entra só na apresentação do 1º turno.
 function presenca() {
   const LEIT = 'C:/Leitura de Arquivos/';
   const L = fs.readFileSync(ORIGEM, 'utf8').split('\n');
@@ -117,7 +118,8 @@ function presenca() {
   let tot = 0, ok = 0;
   [['E', pega('var DATA=')], ['D', pega('var DATA_DISTR=')]].forEach(([f, arr]) => arr.forEach(T => nomes(T).forEach(n => {
     const k = canon(n), mot = [];
-    if (!k) { mot.push('nome não encontrado no RH (conferir)'); semRH.push(n); }
+    // não consta em nenhum arquivo = veio na sexta e faltou sábado e domingo (confirmado pelo Nicolas 30/11)
+    if (!k) { mot.push('não consta 28/11, não consta 29/11'); semRH.push(n); }
     else {
       if (faltas.has(k)) mot.push('falta 27/11');
       ['2811', '2911'].forEach(d => { const dd = d.slice(0, 2) + '/11'; if (!pres[d].has(k)) mot.push('não consta ' + dd); else if (!pres[d].get(k)) mot.push('sem entrada ' + dd); });
