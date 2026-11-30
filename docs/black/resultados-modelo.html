@@ -134,7 +134,7 @@ function montaPassos(){
   BLOCOS=blocos();PRES=presTimes();STEPS=[{t:'capa',key:'capa',m:'Abertura'}];
   // 30/11 (ordem final): 1) brindes por assiduidade (presentes nos 3 dias) -> 2) premiação geral (maior brinde no fim)
   if(PRES.length){STEPS.push({t:'presi',key:'presi',m:'Brindes por assiduidade'});
-    PRES.forEach(function(P,pi){var key='p'+pi;STEPS.push({t:'carro',f:P.f,tu:TSEL,pres:pi,key:key},{t:'grp',f:P.f,tu:TSEL,pres:pi,gi:0,key:key})})}
+    PRES.forEach(function(P,pi){var key='p'+pi;STEPS.push({t:'carro',f:P.f,tu:TSEL,pres:pi,key:key},{t:'lider',f:P.f,tu:TSEL,pres:pi,key:key},{t:'grp',f:P.f,tu:TSEL,pres:pi,gi:0,key:key})})}
   STEPS.push({t:'geral',key:'geral',m:'Premiação geral'});
   // por segmento -> pódio (todas as posições) -> convocação do campeão (quem veio 2+ dias) -> próximo segmento
   BLOCOS.forEach(function(B){
@@ -216,24 +216,29 @@ function cenaGeral(){
 }
 function cenaTime(S){
   var f=S.f,tu=S.tu;usarFonte(f);
-  var T,C=null,Sg=null,G,num=0,ey,tk,grp,lead='',dots='',de;
+  var T,C=null,Sg=null,G,num=0,ey,tk,grp,lead='',dots='',de,cor=S.pres!=null?'#4CC38A':'var(--gold)';
   if(S.pres!=null){var P=PRES[S.pres];T=P.T;
     G=[{nome:'Assiduidade',sc:'#4CC38A',meta:'Presença nos 3 dias de operação',p:P.n.map(function(n){return {n:n}})}];
     ey='Brindes por assiduidade · '+nomeFonte(f)+' · <b>'+(T.turno===3?turnoDe({tt:3},tu):turnoTxt(tu))+'</b>';tk='Brindes por assiduidade';
-    grp='<b style="color:var(--fg)">'+P.n.length+' colaboradores</b> contemplados';de='contemplados';
+    grp='<b style="color:var(--fg)">'+P.n.length+' colaboradores</b> contemplados';de='contemplados (com o líder)';
   }else{Sg=seg(S);C=campeao(S);T=achaTime(C.cor,C.tt||tu,f);G=grupos(T);
-    ey='🏆 Campeão '+Sg.seg+' · '+nomeFonte(f)+' · <b>'+turnoDe(C,tu)+'</b>';tk='Campeão · '+Sg.seg;
-    grp=C.total!=null?'<b style="color:var(--fg)">'+fmt(C.total)+' pontos</b>'+(Sg.rank.length>1?' · 1º do '+Sg.seg:''):'Meta: '+esc(C.meta||'');
-    lead='<div class="cv-lead hid"><div class="cap disp">C</div><div><small>'+(T.liderRot||'Líder do time')+'</small><b>'+esc(T.lider)+'</b></div></div>';
+    // 30/11: 1º lugar = campeão com o prêmio master; demais colocados = brinde por produtividade
+    var prim=C.pos===1;
+    ey=(prim?'🏆 Campeão '+Sg.seg+' · Prêmio master':'Brinde por produtividade · '+Sg.seg)+' · '+nomeFonte(f)+' · <b>'+turnoDe(C,tu)+'</b>';
+    tk=prim?'Campeão · '+Sg.seg:C.pos+'º lugar · '+Sg.seg;
+    grp=C.total!=null?'<b style="color:var(--fg)">'+fmt(C.total)+' pontos</b>'+(Sg.rank.length>1?' · '+C.pos+'º do '+Sg.seg:''):'Meta: '+esc(C.meta||'');
     de='de '+(teamTotals(T)+1)+' convocados';
+    if(!prim)cor='#C9D4E0';
     if(Sg.conv.length>1)dots='<div class="cv-prog cp"><small>'+Sg.seg.toUpperCase()+'</small>'+Sg.conv.map(function(ri,i){return '<i style="--c:'+HEX[Sg.rank[ri].cor]+'" class="'+(i<S.ci?'v':i===S.ci?'at':'')+'"></i>'}).join('')+'</div>';
   }
+  // líder em todas as convocações (30/11: também na assiduidade, sem regra de presença)
+  lead='<div class="cv-lead hid"><div class="cap disp">C</div><div><small>'+(T.liderRot||'Líder do time')+'</small><b>'+esc(T.lider)+'</b></div></div>';
   var secs=G.map(function(g,gi){
     return '<div class="sec hid" data-g="'+gi+'" style="--sc:'+g.sc+'"><div class="sh"><span>'+g.nome+'</span><em>'+esc(g.meta)+'</em></div><div class="grid">'+
       g.p.map(function(p){num++;var tag=(p.t||[]).concat(p.a?['“'+p.a+'”']:[]).join(' · ');
         return '<div class="pc hid" style="--sc:'+g.sc+'"><span class="jn">'+num+'</span><div class="pn'+(p.dia?' dia':'')+'">'+(tag?'<small>'+esc(tag)+'</small>':'')+esc(p.n)+'</div></div>'}).join('')+'</div></div>';
   }).join('');
-  var pres=S.pres!=null,cor=pres?'#4CC38A':'var(--gold)';
+  var pres=S.pres!=null;
   return '<div class="cv semanim" style="--tc:'+HEX[T.cor]+'">'+fundo()+
     '<div class="cv-top"><span class="cv-ey">'+ey+'</span>'+(pres?'':parcial(f))+dots+'</div>'+
     '<div class="cv-left"><div class="cv-carbox">'+carHTML(T.cor,170,330)+'</div><div class="cv-tk" style="color:'+cor+'">'+tk+'</div><div class="cv-tn disp">'+nomeCor(T.cor)+'</div><div class="cv-grp">'+grp+'</div>'+
@@ -243,7 +248,7 @@ function cenaTime(S){
 function cenaFim(){
   var cards='',big='',np=0;PRES.forEach(function(P){np+=P.n.length});
   BLOCOS.forEach(function(B){usarFonte(B.f);
-    B.R.segs.forEach(function(Sg){Sg.conv.forEach(function(ri){var c=Sg.rank[ri];
+    B.R.segs.forEach(function(Sg){Sg.rank.filter(function(c){return c.pos===1}).forEach(function(c){
       cards+='<div class="fc" style="--c:'+HEX[c.cor]+'"><div class="cw">'+carHTML(c.cor,50,70,'parado')+'</div><div><b>'+(Sg.apoio?'':'Time ')+nomeCor(c.cor)+'</b><small>'+Sg.seg+' · '+(B.f==='D'?'Distr.':c.tt===3?'ADM':turnoNome(B.tu))+'</small><small>'+(c.total!=null?fmt(c.total)+' pontos':'1º lugar')+'</small></div></div>'})});
   });usarFonte('E');
   if(np)big='<div class="big" style="border-top:3px solid #4CC38A"><span>Brindes por assiduidade</span><b style="color:#4CC38A">'+fmt(np)+' colaboradores</b><span>presença nos 3 dias</span></div>';

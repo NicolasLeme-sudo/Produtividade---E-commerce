@@ -36,6 +36,8 @@ const ORDEM_SEG = ['checkout', 'vestuario', 'colmeia'];
   const assid = (f, tu, cor) => { const d = pres.dias[f + '|' + tu + '|' + cor]; if (!d) return 0; const n = Object.keys(d).length;
     return Math.round([0, 1, 2].reduce((s, i) => s + MAXA * Object.values(d).filter(x => x[i]).length / n, 0)); };
   const ASSID = {};
+  // 30/11: todos os times do segmento são convocados (brinde por produtividade), do pior ao melhor colocado; o campeão fecha com o prêmio master
+  const ordemConv = r => r.map((x, i) => i).reverse();
   [[1, '1º Turno'], [2, '2º Turno']].forEach(([num, turno]) => {
     const cadT = cad.filter(x => x.turno === turno); if (!cadT.length) return;
     const pls = dias.map(dia => RB.placarDoDia({ c: RB.calcularCompeticao(snap, cadT, dia, cad), snap, cadastro: cadT, dia, turno, agora,
@@ -49,7 +51,7 @@ const ORDEM_SEG = ['checkout', 'vestuario', 'colmeia'];
     const rank = Object.keys(ac).map(n => { const a = assid('E', num, COR[n]); (ASSID['E' + num] = ASSID['E' + num] || {})[COR[n]] = a;
       return { n: +n, cor: COR[n], seg: SEG[RB.grupoDoTime ? RB.grupoDoTime(+n) : 'checkout'], total: ac[n].total + a, assid: a, pecas: Math.round(pecas[n] || 0) }; }).sort((x, y) => y.total - x.total);
     // 30/11: um pódio por segmento (posição dentro do segmento) e convocação do campeão de cada um
-    const segs = ORDEM_SEG.map(g => { const r = rank.filter(x => x.seg === SEG[g]).map((x, i) => ({ cor: x.cor, total: x.total, pos: i + 1 })); return { seg: SEG[g], rank: r, conv: [0] }; }).filter(s => s.rank.length);
+    const segs = ORDEM_SEG.map(g => { const r = rank.filter(x => x.seg === SEG[g]).map((x, i) => ({ cor: x.cor, total: x.total, pos: i + 1 })); return { seg: SEG[g], rank: r, conv: ordemConv(r) }; }).filter(s => s.rank.length);
     // Expedição e Gestão de Estoque não competem por pontos: cada time sozinho no 1º lugar (Gestão = turno ADM, entra nos 2 turnos)
     // meta = regra vigente (regras-black.js); a convocação tem texto antigo do FIFO (2%)
     const META = { 'Expedição': `Embarcar ${RB.META_EXPEDICAO_PCT}% do que foi conferido`, Corte: `Resolver ${RB.META_CORTE_PCT}% do que foi sinalizado como corte`,
@@ -78,7 +80,7 @@ const ORDEM_SEG = ['checkout', 'vestuario', 'colmeia'];
     if (!pts) return;
     const rank = Object.keys(pts).map(cor => ({ cor, total: pts[cor] })).sort((x, y) => y.total - x.total);
     rank.forEach((r, i) => { r.pos = i + 1; });
-    (turnos[num] = turnos[num] || {}).D = { segs: [{ seg: 'Ressuprimento', rank, conv: [0] }], prov: distrProv[num] };
+    (turnos[num] = turnos[num] || {}).D = { segs: [{ seg: 'Ressuprimento', rank, conv: ordemConv(rank) }], prov: distrProv[num] };
   });
   const parcial = agora < new Date(2026, 10, 30, 0, 30);
   const p2 = n => String(n).padStart(2, '0');
