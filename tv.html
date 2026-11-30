@@ -2042,16 +2042,28 @@ async function carregar(){
 }
 
 /* ================= LOGIN (uma vez; a TV guarda a sessão) ================= */
+// 30/11: no celular o telão pedia a senha toda vez. Ao abrir, a 1ª consulta às vezes falha (rede acordando, token sendo renovado,
+// banco lento) e isso era tratado como "sem perfil" → tela de login, mesmo com a sessão guardada. Agora só pede a senha quando o
+// banco responde de fato que não há perfil; erro de rede/tempo tenta de novo (até 4x) e, persistindo, abre o telão com a sessão guardada.
 async function temPerfil(session){
-  var r = await sb.from('perfis_acesso').select('role').eq('user_id', session.user.id).single();
-  if (r.error || !r.data) return false;
+  var r;
+  for (var i = 0; i < 4; i++) {
+    r = await sb.from('perfis_acesso').select('role').eq('user_id', session.user.id).maybeSingle();
+    if (!r.error) break;
+    await new Promise(function(ok){ setTimeout(ok, 2000 * (i + 1)); });
+    try { if (i === 1) await sb.auth.refreshSession(); } catch(e) {}
+  }
+  if (r.error) return { role: null, semConfirmar: true };   // não deu para confirmar: segue com a sessão guardada
+  if (!r.data) return false;
   // Permissão do modo diretoria: sem ela, o ?modo=diretoria segue valendo como telão da operação.
   MODO_DIRETORIA = QUER_DIRETORIA && r.data.role === PERFIL_DIRETORIA;
   return r.data;
 }
 async function iniciar(){
-  var s = (await sb.auth.getSession()).data.session;
-  if (!s || !(await temPerfil(s))) { document.getElementById('login').classList.add('on'); return; }
+  var s = (await sb.auth.getSession()).data.session, perfil = s && await temPerfil(s);
+  if (!s || !perfil) { document.getElementById('login').classList.add('on'); return; }
+  // Diretoria sem confirmar o perfil (banco não respondeu): não desloga; tenta de novo em 30 s (R$ só com admin confirmado).
+  if (QUER_DIRETORIA && perfil.semConfirmar) { setTimeout(iniciar, 30000); return; }
   // Modo diretoria pedido por quem não é admin (ex.: a TV da operação, que entra com perfil gestao):
   // não mostra nada e exige o login de administrador. Sem isso, cairia calado no telão da operação e
   // ninguém saberia por que o R$ não apareceu.
