@@ -57,6 +57,22 @@ i.cf{position:absolute;top:-30px;width:10px;height:16px;border-radius:2px;z-inde
 .fimgrid.f6r .fc small{font-size:12px}
 .cv-fim .tot div.big{min-width:300px}
 .cv-fim .tot div.big b{font-size:30px;font-family:'Anton',Impact,sans-serif;font-weight:400;letter-spacing:1px}
+/* Campeões de segmento: 3 pódios de 1º lugar */
+.cv-turno.cv-campi{justify-content:flex-start;padding-top:44px}
+.cv-turno.cv-campi h1{font-size:88px;margin:4px 0 0}
+.cv-turno.cv-campi .hr{font-size:22px}
+.cp-stage{position:absolute;left:56px;right:56px;bottom:40px;display:flex;justify-content:center;align-items:flex-end;gap:48px;z-index:4}
+.cp-stage::after{content:'';position:absolute;left:0;right:0;bottom:-4px;height:4px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent)}
+.cp-col{width:330px;display:flex;flex-direction:column;align-items:center;text-align:center}
+.cp-seg{font-size:13px;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:#0A1422;background:var(--c);border-radius:999px;padding:6px 16px;box-shadow:0 0 24px color-mix(in srgb,var(--c) 45%,transparent)}
+.cp-trof{font-size:46px;line-height:1;margin:10px 0 4px;filter:drop-shadow(0 6px 14px rgba(246,189,0,.55))}
+.cp-col .car{filter:drop-shadow(0 8px 14px rgba(0,0,0,.55))}
+.cp-tn{font-size:44px;line-height:1.05;color:var(--c);text-shadow:0 4px 24px color-mix(in srgb,var(--c) 45%,transparent);margin-top:8px}
+.cp-pt{display:flex;align-items:baseline;gap:8px;margin:2px 0 12px}
+.cp-pt b{font-family:'Anton',Impact,sans-serif;font-weight:400;font-size:32px;letter-spacing:1px}
+.cp-pt span{font-size:11px;letter-spacing:3px;text-transform:uppercase;color:var(--muted);font-weight:700}
+.cp-block{width:100%;height:110px;border-radius:14px 14px 0 0;background:linear-gradient(180deg,color-mix(in srgb,#F6BD00 92%,#fff),#F6BD00 40%,color-mix(in srgb,#F6BD00 55%,#000));display:flex;justify-content:center;padding-top:12px;box-shadow:inset 0 2px 0 rgba(255,255,255,.55),0 -6px 30px rgba(246,189,0,.25);animation:brilho 1.8s ease-in-out infinite alternate}
+.cp-block span{font-size:72px;line-height:1;color:rgba(10,20,34,.78)}
 </style></head><body>
 <div id="vC"><div id="cstage"></div><div id="cnav"><button id="cpt" title="Cena anterior (↑)">«</button><button id="cpv" title="Voltar (←)">‹</button><span id="cct"></span><button id="cnx" title="Avançar (→ ou clique)">›</button><button id="cnt" title="Próxima cena (↓)">»</button><span class="div"></span><button id="cmn" title="Ir para (T)">☰<span>Cenas</span></button><button id="cfs" title="Tela cheia (F)"></button></div><div id="cmenu" hidden></div><div id="ctoast"></div></div>
 <script>
@@ -150,10 +166,14 @@ function cenaPod(f,tu){
 }
 function cenaCampi(f,tu){
   usarFonte(f);var C=RES.turnos[tu][f].campeoes;
-  var g=C.map(function(c){return '<div class="gc" style="--c:'+HEX[c.cor]+'">'+carHTML(c.cor,110,190)+'<b>'+nomeCor(c.cor)+'</b><small>'+c.seg+'</small></div>'}).join('');
-  return '<div class="cv cv-turno" style="--tc:#F6BD00">'+fundo()+parcial(f)+
+  // 30/11: os 3 campeões de segmento lado a lado, cada um no seu pódio de 1º lugar
+  var g=C.map(function(c){return '<div class="gc cp-col" style="--c:'+HEX[c.cor]+'">'+
+    '<div class="cp-seg">Campeão · '+c.seg+'</div><div class="cp-trof">🏆</div>'+carHTML(c.cor,96,190)+
+    '<b class="cp-tn disp">'+nomeCor(c.cor)+'</b><div class="cp-pt"><b>'+fmt(c.total)+'</b><span>pontos</span></div>'+
+    '<div class="cp-block"><span class="disp">1º</span></div></div>'}).join('');
+  return '<div class="cv cv-turno cv-campi" style="--tc:#F6BD00">'+fundo()+parcial(f)+
     '<div class="ey2">Convocação dos campeões · '+nomeFonte(f)+'</div><h1 class="disp">'+turnoNome(tu)+'</h1>'+
-    '<div class="hr">O time mais pontuado de cada segmento</div><div class="grade gr">'+g+'</div></div>';
+    '<div class="hr">Os campeões de cada segmento</div><div class="cp-stage">'+g+'</div></div>';
 }
 function cenaTime(f,tu,ci){
   usarFonte(f);
