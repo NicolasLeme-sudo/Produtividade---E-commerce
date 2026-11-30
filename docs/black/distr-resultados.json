@@ -1,0 +1,6 @@
+{
+  "provisorio": true,
+  "obs": "DADOS GENÉRICOS (provisórios) da Distribuidora, só para montar a apresentação. Troque os pontos pelos reais quando a regra de produtividade da DISTR for definida e coloque provisorio = false.",
+  "1": { "Vermelho": 4850, "Azul": 4320 },
+  "2": { "Azul2": 4100, "Vermelho2": 3870, "Verde2": 3450 }
+}
