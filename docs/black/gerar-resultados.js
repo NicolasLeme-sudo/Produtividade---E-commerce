@@ -40,21 +40,28 @@ const ORDEM_SEG = ['checkout', 'vestuario', 'colmeia'];
     lanc.filter(l => l.turno === turno && dias.includes(l.dia) && l.categoria === 'ajuste' && /^Separação de login fora da escalação/.test(l.motivo || ''))
       .forEach(l => { pecas[l.time] = (pecas[l.time] || 0) + (l.pontos || 0); });
     const rank = Object.keys(ac).map(n => ({ n: +n, cor: COR[n], seg: SEG[RB.grupoDoTime ? RB.grupoDoTime(+n) : 'checkout'], total: ac[n].total, pecas: Math.round(pecas[n] || 0) })).sort((x, y) => y.total - x.total);
-    rank.forEach((r, i) => { r.pos = i + 1; });
-    const campeoes = ORDEM_SEG.map(g => rank.find(r => r.seg === SEG[g])).filter(Boolean);
-    turnos[num] = { E: { rank, campeoes, pecas: rank.reduce((s, r) => s + r.pecas, 0) } };
+    // 30/11: um pódio por segmento (posição dentro do segmento) e convocação do campeão de cada um
+    const segs = ORDEM_SEG.map(g => { const r = rank.filter(x => x.seg === SEG[g]).map((x, i) => ({ cor: x.cor, total: x.total, pos: i + 1 })); return { seg: SEG[g], rank: r, conv: [0] }; }).filter(s => s.rank.length);
+    // Expedição e Gestão de Estoque não competem por pontos: cada time sozinho no 1º lugar (Gestão = turno ADM, entra nos 2 turnos)
+    // meta = regra vigente (regras-black.js); a convocação tem texto antigo do FIFO (2%)
+    const META = { 'Expedição': `Embarcar ${RB.META_EXPEDICAO_PCT}% do que foi conferido`, Corte: `Resolver ${RB.META_CORTE_PCT}% do que foi sinalizado como corte`,
+      Pula: `No máximo ${RB.TETO_PULA_PCT}% dos itens em tela nas colmeias`, FIFO: `No máximo ${RB.TETO_FIFO_PCT}% dos itens com 2+ dias úteis` };
+    segs.push({ seg: 'Expedição', apoio: true, rank: [{ cor: 'Expedição', total: null, pos: 1, meta: META['Expedição'] }], conv: [0] });
+    segs.push({ seg: 'Gestão de Estoque', apoio: true, rank: ['Corte', 'Pula', 'FIFO'].map(cor => ({ cor, total: null, pos: 1, tt: 3, meta: META[cor] })), conv: [0, 1, 2] });
+    turnos[num] = { E: { segs, pecas: rank.reduce((s, r) => s + r.pecas, 0) } };
   });
   // ---- Distribuidora: pontos genéricos de docs/black/distr-resultados.json (chaves = cor dos times da DISTR; T2 tem sufixo 2)
   const dj = JSON.parse(fs.readFileSync(path.join(__dirname, 'distr-resultados.json'), 'utf8'));
   [1, 2].forEach(num => {
     const pts = dj[num]; if (!pts) return;
-    const rank = Object.keys(pts).map(cor => ({ cor, seg: 'Ressuprimento', total: pts[cor] })).sort((x, y) => y.total - x.total);
+    const rank = Object.keys(pts).map(cor => ({ cor, total: pts[cor] })).sort((x, y) => y.total - x.total);
     rank.forEach((r, i) => { r.pos = i + 1; });
-    (turnos[num] = turnos[num] || {}).D = { rank, campeoes: [rank[0]] };
+    (turnos[num] = turnos[num] || {}).D = { segs: [{ seg: 'Ressuprimento', rank, conv: [0] }] };
   });
+  const pres = presenca();
   const parcial = agora < new Date(2026, 10, 30, 0, 30);
   const p2 = n => String(n).padStart(2, '0');
-  const RES = { parcial, distrProv: !!dj.provisorio, atualizado: p2(agora.getDate()) + '/' + p2(agora.getMonth() + 1) + ' ' + p2(agora.getHours()) + 'h' + p2(agora.getMinutes()), turnos };
+  const RES = { parcial, distrProv: !!dj.provisorio, atualizado: p2(agora.getDate()) + '/' + p2(agora.getMonth() + 1) + ' ' + p2(agora.getHours()) + 'h' + p2(agora.getMinutes()), turnos, pres: pres.res };
 
   // ---- visual/dados do arquivo da convocação ----
   const L = fs.readFileSync(ORIGEM, 'utf8').split('\n');
@@ -69,5 +76,56 @@ const ORDEM_SEG = ['checkout', 'vestuario', 'colmeia'];
   modelo = modelo.split('/*@@CSS@@*/').join(css).split('/*@@DADOS@@*/').join(dados).split('/*@@RES@@*/').join(JSON.stringify(RES));
   fs.writeFileSync(SAIDA, modelo);
   console.log('Gerado:', SAIDA, '· parcial:', parcial, '· dias:', dias.join(', '));
-  Object.keys(turnos).forEach(t => { const E = turnos[t].E; console.log(t + 'º turno · ' + E.pecas + ' peças'); E.rank.forEach(r => console.log('  ', r.pos + 'º', r.cor, r.seg, r.total, 'pts ·', r.pecas, 'pç')); console.log('  campeões:', E.campeoes.map(x => x.seg + '=' + x.cor).join(' · ')); const D = turnos[t].D; if (D) console.log('  DISTR (provisório):', D.rank.map(r => r.cor + '=' + r.total).join(' · ')); });
+  Object.keys(turnos).forEach(t => { console.log(t + 'º turno · ' + turnos[t].E.pecas + ' peças'); ['E', 'D'].forEach(f => (turnos[t][f] ? turnos[t][f].segs : []).forEach(s => console.log('  ', f, s.seg + ':', s.rank.map(r => r.pos + 'º ' + r.cor + (r.total != null ? ' ' + r.total : '')).join(' · ')))); });
+  console.log('Presença 100%:', pres.ok, 'de', pres.tot, '· nome não achado no RH:', pres.semRH.join(', ') || '-', '· conferência:', pres.csv);
 })().catch(e => { console.error('ERRO', e.message || e); process.exit(1); });
+
+// ---- Presença 100% (brinde): escalação da convocação (E-commerce + DISTR) x relatórios do RH em C:/Leitura de Arquivos
+// 27/11 = só a lista de faltas (faltas2711.csv); 28 e 29/11 = presentes (presencas_DDMM.csv): vale ter ENTRADA (sem saída = esqueceu de bater).
+// Nome casado por grafia aproximada (1–2 letras, abreviação, partícula), exigindo 1º e último nome iguais. Sem nome no RH = fica fora e vai para conferência.
+function presenca() {
+  const LEIT = 'C:/Leitura de Arquivos/';
+  const L = fs.readFileSync(ORIGEM, 'utf8').split('\n');
+  const pega = t => JSON.parse(L.find(x => x.startsWith(t)).slice(t.length).replace(/;\s*$/, ''));
+  const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f\uFFFD]/g, '').toUpperCase().replace(/[^A-Z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const lat = p => fs.readFileSync(LEIT + p, 'latin1');
+  const pres = {};
+  ['2811', '2911'].forEach(d => {
+    pres[d] = new Map();
+    lat('presencas_' + d + '.csv').split(/\r?\n/).forEach(l => {
+      const c = l.split(';').map(x => x.replace(/^"|"$/g, '').trim()); const m = /^\d+-(.+)$/.exec(c[3] || ''); if (!m) return;
+      const k = norm(m[1]); pres[d].set(k, pres[d].get(k) || !!(c[4] || c[6] || c[8] || c[10]));
+    });
+  });
+  const faltas = new Set();
+  lat('faltas2711.csv').split(/\r?\n/).forEach(l => { const c = l.split(';'); if (/^\d+$/.test((c[0] || '').trim())) faltas.add(norm(c[1])); });
+  const UNIV = new Set([...pres['2811'].keys(), ...pres['2911'].keys(), ...faltas]);
+  const PART = ['DE', 'DA', 'DO', 'DOS', 'DAS', 'E'];
+  const lev = (a, b) => { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; };
+  const tk = s => s.split(' ').filter(x => !PART.includes(x));
+  const igual = (a, b) => a === b || (a.length === 1 && b[0] === a) || (b.length === 1 && a[0] === b) || (Math.min(a.length, b.length) >= 4 && lev(a, b) <= (Math.min(a.length, b.length) >= 7 ? 2 : 1));
+  const FIXO = { 'JOYCEANE JACINTO': 'JOYCEANE JACINTO DA SILVA', 'MARIA DO ROSARIO': 'MARIA DO ROSARIO PEREIRA AZEVEDO SANTOS' };
+  function canon(n) {
+    const k = norm(n); if (FIXO[k]) return FIXO[k]; if (UNIV.has(k)) return k;
+    const w = tk(k); let best = [];
+    UNIV.forEach(x => { const y = tk(x); if (!igual(w[0], y[0]) || !igual(w[w.length - 1], y[y.length - 1])) return; const s = w.filter(p => y.some(q => igual(p, q))).length; if (s >= 2 && s >= w.length - 1 && s >= Math.ceil(y.length * 0.5)) best.push({ x, s }); });
+    best.sort((a, b) => b.s - a.s); best = best.filter(b => b.s === best[0].s);
+    return best.length === 1 ? best[0].x : null;
+  }
+  const nomes = T => { const s = new Set(); (function c(o) { if (Array.isArray(o)) o.forEach(c); else if (o && typeof o === 'object') { if (typeof o.n === 'string' && o.n) s.add(o.n); Object.values(o).forEach(v => typeof v === 'object' && c(v)); } })(T); return [...s]; };
+  const res = {}, linhas = [['Fonte', 'Turno', 'Time', 'Nome na escalação', 'Nome no RH', 'Presença 100%', 'Motivo']], semRH = [];
+  let tot = 0, ok = 0;
+  [['E', pega('var DATA=')], ['D', pega('var DATA_DISTR=')]].forEach(([f, arr]) => arr.forEach(T => nomes(T).forEach(n => {
+    const k = canon(n), mot = [];
+    if (!k) { mot.push('nome não encontrado no RH (conferir)'); semRH.push(n); }
+    else {
+      if (faltas.has(k)) mot.push('falta 27/11');
+      ['2811', '2911'].forEach(d => { const dd = d.slice(0, 2) + '/11'; if (!pres[d].has(k)) mot.push('não consta ' + dd); else if (!pres[d].get(k)) mot.push('sem entrada ' + dd); });
+    }
+    tot++; if (!mot.length) { ok++; const key = f + '|' + T.turno + '|' + T.cor; (res[key] = res[key] || []).push(n); }
+    linhas.push([f === 'D' ? 'Distribuidora' : 'E-commerce', T.turno === 3 ? 'ADM' : T.turno + 'º', T.cor, n, k || '', mot.length ? 'Não' : 'Sim', mot.join(', ')]);
+  })));
+  const csv = 'C:/Entrega de Arquivos/Missao_Black_2026_Presenca_100.csv';
+  fs.writeFileSync(csv, '\uFEFF' + linhas.map(l => l.map(v => /[;"\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : v).join(';')).join('\r\n'));
+  return { res, tot, ok, semRH, csv };
+}
