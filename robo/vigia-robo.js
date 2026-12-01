@@ -1,7 +1,8 @@
 // Vigia do robô do telão (29/11/2026): roda a cada 10 min pelo Agendador (vigia-robo.vbs, sem janela).
 // Se o robô não está rodando, ou se os dados do telão (snapshot "operacao") passam de LIMITE_MIN minutos
 // sem atualizar, desliga só o robô do telão (nunca o robô do Report, que também é robo.js mas com
-// --max-old-space-size) e liga de novo escondido. No máximo 1 religada a cada 40 min, para não entrar em
+// --max-old-space-size) e liga de novo escondido. Também religa se a pasta telao-enviados fica sem arquivo
+// novo há 25 min em operação (75 min fora). No máximo 1 religada a cada 25 min, para não entrar em
 // ciclo (a 1ª rodada depois de ligar é mais lenta). Se o Supabase não responde, não faz nada: religar não resolve.
 // Registro em vigia-robo.log.
 const fs = require("fs");
@@ -10,7 +11,11 @@ const { execFileSync } = require("child_process");
 const { createClient } = require("@supabase/supabase-js");
 
 const LIMITE_MIN = 45;
-const ESPERA_ENTRE_RELIGADAS_MIN = 40;
+// 01/12: robô travou às 23h50 com o processo vivo (não baixava mais) e a tela ficou parada até alguém religar.
+// Agora também olha a pasta telao-enviados: em operação o robô baixa algo a cada 10 min; sem arquivo novo há
+// LIMITE_ARQ_MIN, religa. Fora da operação só roda OP/Itens de NF de hora em hora, então o limite é maior.
+const LIMITE_ARQ_MIN = 25, LIMITE_ARQ_FORA_MIN = 75;
+const ESPERA_ENTRE_RELIGADAS_MIN = 25;
 const PASTA = __dirname;
 const ARQ_LOG = path.join(PASTA, "vigia-robo.log");
 const ARQ_ESTADO = path.join(PASTA, "vigia-estado.json");
@@ -55,6 +60,15 @@ function lerEnv() {
   try {
     if (!robosDoTelao().length) { religar("robô do telão não estava rodando"); return; }
     const env = lerEnv();
+    try {
+      const pasta = path.join(env.PASTA || "", "telao-enviados");
+      let ult = 0;
+      fs.readdirSync(pasta).forEach(function (n) { const t = fs.statSync(path.join(pasta, n)).mtimeMs; if (t > ult) ult = t; });
+      const { emOperacao } = require("./baixar.js");
+      const operando = emOperacao() && emOperacao(Date.now() - LIMITE_ARQ_MIN * 60000);
+      const lim = operando ? LIMITE_ARQ_MIN : LIMITE_ARQ_FORA_MIN, idadeArq = Math.round((Date.now() - ult) / 60000);
+      if (ult && idadeArq > lim) { religar("nenhum arquivo baixado há " + idadeArq + " min (limite " + lim + ")"); return; }
+    } catch (e) { log("não consegui ver a pasta telao-enviados (" + String(e.message || e).split("\n")[0] + ")"); }
     const html = fs.readFileSync(path.join(PASTA, "..", "tv.html"), "utf8");
     const chave = /sb_publishable_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_.-]{80,}/.exec(html)[0];
     const sb = createClient("https://vehfchdfbukrbcedciiy.supabase.co", chave);
