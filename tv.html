@@ -1005,7 +1005,7 @@ function renderTelaB(snap, opRes, dia){
   };
   var pS = divide(sep, sep.analitico, ['checkout','colmeia'], juntaObj(sc, sm)), pC = divide(conf, conf.analitico, ['checkout'], juntaObj(cc, cm));
   var linT = function(rot, v, cor){ return '<div class="lin" style="--vc:'+cor+'"><em>'+rot+'</em><span>'+fmt(v[0])+'<small>T01</small>'+fmt(v[1])+'<small>T02</small></span></div>'; };
-  var kTurno = '<div class="kpi turnos" style="--kc:var(--accent)"><span class="k">Por turno · '+(dia === hojeOp() ? 'hoje' : dia.slice(8,10)+'/'+dia.slice(5,7))+'</span>'+linT('Separação', pS, COR_SEP2)+linT('Conferência (checkout + colmeia)', pC, COR_CONF)+'</div>';
+  var kTurno = '<div class="kpi turnos" style="--kc:var(--accent)"><span class="k">Por turno · '+(dia === hojeOp() ? 'hoje' : dia.slice(8,10)+'/'+dia.slice(5,7))+'</span>'+linT('Separação', pS, COR_SEP2)+linT('Conferência', pC, COR_CONF)+'</div>';
   el.innerHTML = '<div class="kpis c6">'+
     kpiHtml(rotuloDia('Separado', dia), fmt(tSep), '<span class="nb">Checkout '+qt(somaObj(sc))+'</span> · <span class="nb">Colmeia '+qt(somaObj(sm))+'</span>', COR_SEP, COR_SEP2, 'peças')+
     kpiHtml(rotuloDia('Conferido', dia), fmt(tConf), '<span class="nb">Checkout '+qt(somaObj(cc))+'</span> · <span class="nb">Colmeia '+qt(somaObj(cm))+'</span>', COR_CONF, COR_CONF, 'peças')+
@@ -1183,7 +1183,7 @@ function renderTelaE(opRes){
       })()
       : opRes.semColeta && opRes.semColeta.checkout != null ? kpiHtml('Conferido sem expedição', fmt(opRes.semColeta.itens), 'Checkout '+qt(opRes.semColeta.checkout)+' · Colmeia '+qt(opRes.semColeta.colmeia), COR_EXP2, COR_EXP2, 'itens', '<span class="seg">| <b>'+fmt(opRes.semColeta.pedidos)+'</b> pedidos</span>')
       : kpiHtml('Conferido sem expedição', '—', 'aguardando o próximo Acompanhamento OP', COR_EXP2, COR_EXP2))+
-    kpiHtml('Operadores no dia', fmt(Object.keys(pessoas).filter(function(k){ return pessoas[k] > 0; }).length), '', '#DFBD41', null)+
+    kpiHtml('Operadores no dia', fmt(Object.keys(pessoas).filter(function(k){ return pessoas[k] > 0; }).length), 'Usuários na Bipagem', '#DFBD41', null)+
     kpiPrevisao('Previsão do dia', exp.previsao, d.pecas, COR_EXP, COR_EXP, dia)+kTurnoE+
   '</div><div class="linhas" style="grid-template-rows:1.25fr 1fr">'+
     '<div class="linha cheia"><div class="painel media-clara" style="--pc:'+COR_EXP+'"><span class="k">Expedição · peças por hora</span>'+(g ? g.html : '<div class="semhora">'+(dia === hojeOp() ? 'Sem expedição hoje ainda' : 'Sem expedição neste dia')+'</div>')+'</div></div>'+
