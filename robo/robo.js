@@ -291,7 +291,8 @@ async function vigiar(cfg) {
     emailOcupado = true;
     try { await emails.verificar(cfg, log, { fimDeRodada: fimDeRodada === true }); }
     catch (e) { log("ERRO nos e-mails: " + e.message); }
-    try { await require("./email-lideres").verificar(cfg, log, { fimDeRodada: fimDeRodada === true }); }   // produtividade por time, hora a hora, para cada líder (26/11)
+    // Produtividade por time, hora a hora, para cada líder (26/11, Black). Desligado em 02/12: só volta com EMAIL_TIMES=1 no .env.
+    try { if (cfg.EMAIL_TIMES === "1") await require("./email-lideres").verificar(cfg, log, { fimDeRodada: fimDeRodada === true }); }
     catch (e) { log("ERRO nos e-mails: " + e.message); }
     finally { emailOcupado = false; }
   };
@@ -301,7 +302,7 @@ async function vigiar(cfg) {
     const ligarBaixador = function () {
       require("./baixar").iniciar(cfg, log, { maisAntigoOp: maisAntigoOp, maisNovoOp: maisNovoOp, aoFimDaRodada: function () {
         // alerta de produção fora dos times (26/11): um e-mail ao Nicolas; erro nunca atrapalha a rodada nem os e-mails dos canais
-        require("./alerta-fora-time").verificar(cfg, log).catch(function (e) { log("   alerta fora dos times: " + e.message); });
+        if (cfg.EMAIL_TIMES === "1") require("./alerta-fora-time").verificar(cfg, log).catch(function (e) { log("   alerta fora dos times: " + e.message); });
         return verEmails(true);
       } })
         .catch(function (e) { log("ERRO no baixador: " + e.message + " · tento de novo em 1 min"); setTimeout(ligarBaixador, 60000); });
