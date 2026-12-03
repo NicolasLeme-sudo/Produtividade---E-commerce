@@ -117,19 +117,27 @@ function mandar(para, assunto, html, log) {
   } finally { try { fs.unlinkSync(arq); } catch (x) {} }
 }
 
+/* ---------------- antes de abrir o banco (03/12: cota de tráfego do Supabase) ---------------- */
+// Baixar os snapshots custa tráfego: só vale quando a agenda tem envio pendente. O que ficou pendente por falta de
+// produção ou de endereço é tentado de novo no fim de uma rodada (dado novo) ou depois de 10 min.
+const ESPERA_SEM_DADO = 10 * 60 * 1000;
+const semDado = {};   // "dia|chave" -> quando foi tentado sem nada para mandar
+function precisaDoBanco(dia, minAgora, feitos, fimDeRodada, agoraMs) {
+  const soIds = Object.keys(AGENDA).map(function (id) { return { id: id }; });
+  return pendentes(soIds, minAgora, feitos, fimDeRodada).some(function (d) {
+    return fimDeRodada || agoraMs - (semDado[dia + "|" + d.chave] || 0) >= ESPERA_SEM_DADO;
+  });
+}
+
 /* ---------------- o que o robô chama no fim de cada rodada ---------------- */
 async function verificar(cfg, log, opcoes) {
   opcoes = opcoes || {};
   const agora = opcoes.agora || new Date();
   const dia = D.diaOperacional(agora), minAgora = minutoOperacional(agora);
   const estado = lerEstado(), feitos = estado[dia] || (estado[dia] = {});
-  const blocos0 = Object.keys(AGENDA);
-  // nada na agenda para este minuto: nem abre o banco
-  if (!opcoes.forcar && !blocos0.some(function (id) {
-    const ag = AGENDA[id];
-    if (ag.soDia != null) return minAgora >= ag.soDia.de && minAgora < ag.soDia.ate + TOLERANCIA;
-    return minAgora >= ag.horas[0] && minAgora <= ag.fech.ate + TOLERANCIA;
-  })) return 0;
+  // nada a mandar neste minuto: nem abre o banco
+  const agoraMs = agora.getTime();
+  if (!opcoes.forcar && !precisaDoBanco(dia, minAgora, feitos, opcoes.fimDeRodada, agoraMs)) return 0;
 
   const sb = opcoes.sb || await D.cliente(cfg);
   const t = await D.carregar(sb, dia, cfg.EXCLUIR_USUARIOS);
@@ -139,7 +147,7 @@ async function verificar(cfg, log, opcoes) {
   for (const item of lista) {
     const b = item.bloco;
     const total = totalDoBloco(b);
-    if (!total) continue;                                   // sem produção (nem no fechamento: dia sem operação, 21/11 e 22/11): não manda e-mail vazio
+    if (!total) { semDado[dia + "|" + item.chave] = agoraMs; continue; }   // sem produção (nem no fechamento: dia sem operação, 21/11 e 22/11): não manda e-mail vazio
     // PAUSAR_CANAIS no .env (26/11): canais de produtividade do Teams pausados (ex.: OUT_T01,OUT_T02,IN_ADM,IN_T02). Só o que vai para o
     // canal Fechamento continua: a cópia do fechamento do turno (T01 e ADM) e o fechamento do dia.
     const pausado = !opcoes.para && String(cfg.PAUSAR_CANAIS || "").split(",").map(function (x) { return x.trim(); }).indexOf(b.canal) !== -1;
@@ -148,7 +156,7 @@ async function verificar(cfg, log, opcoes) {
       continue;
     }
     const para = opcoes.para || cfg["CANAL_" + b.canal];
-    if (!para && !pausado) { log("   sem endereço de canal para " + b.id + " (CANAL_" + b.canal + " no .env)"); continue; }
+    if (!para && !pausado) { semDado[dia + "|" + item.chave] = agoraMs; log("   sem endereço de canal para " + b.id + " (CANAL_" + b.canal + " no .env)"); continue; }
     const msgs = E.mensagens(b, dia, item.fech, item.horaTexto);
     let todas = true;
     if (!pausado) for (const m of msgs) {
