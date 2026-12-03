@@ -127,6 +127,7 @@ function carregarIngest(modoTeste) {
     DecompressionStream: typeof DecompressionStream !== "undefined" ? DecompressionStream : undefined,
     alert: function (m) { log("aviso do ingest: " + m); }, confirm: function () { return true; },
     navigator: { userAgent: "robo-envio" }, location: { href: "robo://", reload: function () {} },
+    CACHE_SNAPSHOTS: !modoTeste,   // 03/12: não baixa de novo o snapshot que não mudou (cota de tráfego); no modo teste nada é gravado, então não guarda
   });
   ctx.globalThis = ctx; ctx.self = ctx;
   const codigo = fs.readFileSync(path.join(RAIZ, "..", "ingest.js"), "utf8");

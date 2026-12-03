@@ -1962,27 +1962,37 @@ function autoRecarrega(){
   location.reload();
 }
 /* Snapshots e times (03/12: cota de tráfego do Supabase). O telão da Black baixa tudo a cada busca, como sempre. Operação e diretoria
-   conferem só a hora dos snapshots e baixam de novo quando ela muda; a cada 5 min baixam de qualquer jeito (troca de time no Admin).
-   Devolve [outbound+inbound, times, resumo da operação], no formato das consultas. */
-var guardado = null, RENOVA_MS = 5*60000;
-function consultaBase(){
+   conferem a cada busca só a hora dos snapshots e baixam de novo quando ela muda (e de qualquer jeito a cada 30 min); os times, que
+   são leves e mudam pelo Admin, a cada 5 min. Devolve [outbound+inbound, times, resumo da operação], no formato das consultas. */
+var guardado = null, guardadoTimes = null, RENOVA_MS = 30*60000, RENOVA_TIMES_MS = 5*60000;
+function consultaSnapshots(){
   return Promise.all([
     sb.from('dashboard_snapshots').select('pagina, dados, atualizado_em').in('pagina', ['outbound','inbound']),
-    sb.from('competicao_times').select('*'),
     sb.from('dashboard_snapshots').select('resumo:dados->resumo, atualizado_em').eq('pagina', 'operacao').maybeSingle()
   ]);
 }
-async function lerBase(){
-  if (!MODO_OPERACAO) return consultaBase();
+function consultaTimes(){ return sb.from('competicao_times').select('*'); }
+async function snapshotsGuardados(){
   var m = await sb.from('dashboard_snapshots').select('pagina, atualizado_em').in('pagina', ['outbound','inbound','operacao']);
   // erro ou lista vazia (sessão caída) seguem para o tratamento de sempre, e nada fica guardado
-  if (m.error || !(m.data || []).length) { guardado = null; return [m, { data:[] }, { data:null, error:m.error }]; }
+  if (m.error || !(m.data || []).length) { guardado = guardadoTimes = null; return [m, { data:null, error:m.error }]; }
   var marca = m.data.map(function(l){ return l.pagina + '=' + l.atualizado_em; }).sort().join('|');
   if (guardado && guardado.marca === marca && Date.now() - guardado.em < RENOVA_MS) return JSON.parse(guardado.json);
-  var r = await consultaBase();
-  var inteiro = !r[0].error && !r[1].error && !r[2].error && (r[0].data || []).length;
-  guardado = inteiro ? { marca:marca, em:Date.now(), json:JSON.stringify(r) } : null;
+  var r = await consultaSnapshots();
+  guardado = !r[0].error && !r[1].error && (r[0].data || []).length ? { marca:marca, em:Date.now(), json:JSON.stringify(r) } : null;
   return r;
+}
+async function timesGuardados(){
+  if (guardadoTimes && Date.now() - guardadoTimes.em < RENOVA_TIMES_MS) return JSON.parse(guardadoTimes.json);
+  var r = await consultaTimes();
+  guardadoTimes = !r.error && (r.data || []).length ? { em:Date.now(), json:JSON.stringify(r) } : null;
+  return r;
+}
+async function lerBase(){
+  if (!MODO_OPERACAO) { var t = await Promise.all([consultaSnapshots(), consultaTimes()]); return [t[0][0], t[1], t[0][1]]; }
+  var s = await snapshotsGuardados();
+  if (s[0].error || !(s[0].data || []).length) return [s[0], { data:[] }, s[1]];
+  return [s[0], await timesGuardados(), s[1]];
 }
 async function carregar(){
   if (MODO_DIRETORIA && forecastDe && forecastDe !== hojeOp()) { forecastDe = hojeOp(); await carregarForecast(); }

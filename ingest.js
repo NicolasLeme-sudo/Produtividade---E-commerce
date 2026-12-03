@@ -383,14 +383,16 @@ async function salvarSnapshot(pagina, dadosNovos) {
   // Erro passageiro (timeout, rede, 5xx) = tenta de novo até 4 vezes, esperando 4, 10 e 20 s; erro de permissão/regra não repete.
   var espera = [4000, 10000, 20000], tentativa = 0, error = null;
   for (;;) {
+    var quando = new Date().toISOString();
     var r = await supabaseClient.from("dashboard_snapshots").upsert({
       pagina: pagina,
       dados: dadosNovos,
-      atualizado_em: new Date().toISOString(),
+      atualizado_em: quando,
       atualizado_por: userId,
     }, { onConflict: "pagina" });
     error = r.error;
-    if (!error) return;
+    if (!error) { atualizarGuardado(pagina, quando, dadosNovos); return; }
+    delete snapshotsGuardados[pagina];   // gravação incerta: a próxima leitura baixa do banco
     var passageiro = /statement timeout|canceling statement|timeout|fetch failed|network|ECONNRESET|50[234]|temporarily/i.test(String(error.message || "") + " " + String(error.code || ""));
     if (!passageiro || tentativa >= espera.length) break;
     console.warn("Snapshot " + pagina + ": " + error.message + " · nova tentativa em " + (espera[tentativa] / 1000) + " s");
@@ -400,17 +402,52 @@ async function salvarSnapshot(pagina, dadosNovos) {
   throw new Error("Falha ao gravar snapshot de " + pagina + ": " + error.message + (tentativa ? " (após " + (tentativa + 1) + " tentativas)" : ""));
 }
 
+// 03/12 (cota de tráfego do Supabase), SÓ no robô (o robo.js liga CACHE_SNAPSHOTS; no site nada muda): o snapshot só é baixado
+// de novo quando a hora dele mudou no banco e, de qualquer jeito, 1 vez por hora (pega alteração feita direto no SQL, sem a hora).
+var snapshotsGuardados = {}, VALIDADE_SNAPSHOT_MS = 60 * 60 * 1000;
+function guardandoSnapshots() { return typeof CACHE_SNAPSHOTS !== "undefined" && CACHE_SNAPSHOTS === true; }
+// O banco (jsonb) devolve as chaves ordenadas por tamanho e depois em ordem alfabética: a cópia guardada fica igual ao que seria baixado.
+function comoNoBanco(v) {
+  if (Array.isArray(v)) return v.map(comoNoBanco);
+  if (!v || typeof v !== "object") return v;
+  var bytes = function (k) { return unescape(encodeURIComponent(k)); };
+  var o = {};
+  Object.keys(v).map(function (k) { return [bytes(k), k]; })
+    .sort(function (a, b) { return a[0].length - b[0].length || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0); })
+    .forEach(function (p) { o[p[1]] = comoNoBanco(v[p[1]]); });
+  return o;
+}
+function atualizarGuardado(pagina, atualizadoEm, dados) {
+  var anterior = snapshotsGuardados[pagina];
+  if (!guardandoSnapshots() || !anterior) return;
+  snapshotsGuardados[pagina] = { atualizadoEm: Date.parse(atualizadoEm), baixadoEm: anterior.baixadoEm, json: JSON.stringify(comoNoBanco(JSON.parse(JSON.stringify(dados)))) };
+}
+async function snapshotGuardado(pagina) {
+  var g = snapshotsGuardados[pagina];
+  if (!g || Date.now() - g.baixadoEm > VALIDADE_SNAPSHOT_MS) return null;
+  try {
+    var r = await supabaseClient.from("dashboard_snapshots").select("atualizado_em").eq("pagina", pagina).maybeSingle();
+    if (r.error || !r.data || Date.parse(r.data.atualizado_em) !== g.atualizadoEm) return null;
+    return JSON.parse(g.json);
+  } catch (e) { return null; }   // conferência falhou: baixa como sempre
+}
+
 async function lerSnapshot(pagina) {
+  if (guardandoSnapshots()) {
+    var copia = await snapshotGuardado(pagina);
+    if (copia) return copia;
+  }
   // Erro de leitura NÃO pode virar {}: quem lê para depois gravar (mergeSnapshot, Expedição, Corte) apagaria o snapshot inteiro. Tenta 3 vezes e falha.
   var data = null, error = null;
   for (var i = 0; i < 3; i++) {
-    var r = await supabaseClient.from("dashboard_snapshots").select("dados").eq("pagina", pagina).maybeSingle();
+    var r = await supabaseClient.from("dashboard_snapshots").select("dados, atualizado_em").eq("pagina", pagina).maybeSingle();
     data = r.data; error = r.error;
     if (!error) break;
     console.warn("Leitura do snapshot " + pagina + ": " + error.message + " · tentativa " + (i + 1) + "/3");
     await new Promise(function (ok) { setTimeout(ok, 3000 * (i + 1)); });
   }
   if (error) throw new Error("Falha ao ler snapshot de " + pagina + ": " + error.message);
+  if (guardandoSnapshots() && data && data.dados) snapshotsGuardados[pagina] = { atualizadoEm: Date.parse(data.atualizado_em), baixadoEm: Date.now(), json: JSON.stringify(data.dados) };
   return (data && data.dados) || {};
 }
 
