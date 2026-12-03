@@ -62,10 +62,62 @@ function lerEnv() {
   return env;
 }
 
-(async function () {
+/* ---------------- alertas por e-mail (03/12) ----------------
+   O Nicolas não pode descobrir pelo telão que algo parou: o vigia manda um e-mail para EMAIL_TESTE (a caixa dele)
+   quando religa o robô do telão, quando outro robô não está rodando e quando o Report fica com tela sem a
+   atualização do dia. Cada alerta sai no máximo 1 vez a cada 2 h (vigia-alertas.json). Erro no e-mail nunca para o vigia. */
+const ARQ_ALERTAS = path.join(PASTA, "vigia-alertas.json");
+const ALERTA_REPETE_MIN = 120;
+function alertar(env, chave, assunto, linhas) {
   try {
-    if (!robosDoTelao().length) { religar("robô do telão não estava rodando"); return; }
-    const env = lerEnv();
+    if (!env.EMAIL_TESTE) return;
+    let a = {}; try { a = JSON.parse(fs.readFileSync(ARQ_ALERTAS, "utf8")); } catch (e) {}
+    if (a[chave] && Date.now() - a[chave] < ALERTA_REPETE_MIN * 60000) return;
+    const html = '<div style="font-family:Segoe UI,Arial;font-size:14px"><p><b>' + assunto + '</b></p><ul>' +
+      linhas.map(function (l) { return "<li>" + l + "</li>"; }).join("") + '</ul><p style="color:#888;font-size:12px">Vigia dos robôs · ' +
+      new Date().toLocaleString("pt-BR") + '</p></div>';
+    const ok = require("./enviar-email").mandar(env.EMAIL_TESTE, "⚠️ Robôs: " + assunto, html, log);
+    if (ok) { a[chave] = Date.now(); fs.writeFileSync(ARQ_ALERTAS, JSON.stringify(a)); log("alerta enviado: " + assunto); }
+  } catch (e) { log("alerta não enviado (" + String(e.message || e).split("\n")[0] + ")"); }
+}
+function nodes() {
+  try { return ps("Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | ForEach-Object { $_.CommandLine }"); } catch (e) { return null; }
+}
+// Outros robôs que precisam estar ligados: a Vigia do SAP (o dia todo) e o GCI (contínuo).
+function checarOutros(env) {
+  const t = nodes(); if (t === null) return;
+  const falta = [];
+  if (!/vigiar-sap/.test(t)) falta.push("Vigia do SAP (atalho \"Robô do Report - Vigia SAP\")");
+  if (!/robo-gci\.js/.test(t)) falta.push("Robô do GCI (atalho \"Robô do GCI\")");
+  if (falta.length) alertar(env, "parados:" + falta.join("|"), "robô parado", falta.map(function (f) { return f + " não está rodando"; }));
+}
+// Report: depois das 09h (seg a sáb), cada tela precisa ter recebido a atualização do dia (import_log desde 01h).
+async function checarReport(env) {
+  const agora = new Date();
+  if (agora.getDay() === 0 || agora.getHours() < 9 || agora.getHours() >= 22) return;
+  const RR = path.join(PASTA, "..", "..", "Robos", "robo-report");
+  const er = {}; fs.readFileSync(path.join(RR, ".env"), "utf8").split(/\r?\n/).forEach(function (l) { const m = /^([A-Z0-9_]+)=(.*)$/.exec(l.trim()); if (m) er[m[1]] = m[2].trim(); });
+  const src = fs.readFileSync(er.INGEST_REPORT || path.join(PASTA, "..", "..", "report-ecommerce", "ingest.js"), "utf8");
+  const url = /https:\/\/[a-z0-9]+\.supabase\.co/.exec(src)[0], k = /sb_publishable_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_.-]{80,}/.exec(src)[0];
+  const sr = createClient(url, k);
+  const e = await sr.auth.signInWithPassword({ email: er.PROD_EMAIL, password: er.PROD_SENHA }); if (e.error) throw e.error;
+  const q = await sr.from("import_log").select("tipo_base,concluido_em").order("concluido_em", { ascending: false }).limit(200);
+  if (q.error) throw q.error;
+  const ult = {}; q.data.forEach(function (x) { if (!ult[x.tipo_base]) ult[x.tipo_base] = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(x.concluido_em) ? x.concluido_em : x.concluido_em + "Z"); });
+  const ini = new Date(); ini.setHours(1, 0, 0, 0);
+  const NOMES = { operacao: "Outbound (Operação)", inbound: "Inbound", estoque: "Estoque", reversa: "Reversa", balanco: "Balanço" };
+  const pend = Object.keys(NOMES).filter(function (t) { return !ult[t] || ult[t] < ini; });
+  if (pend.length) alertar(env, "report:" + pend.join(","), "Report com tela sem a atualização de hoje",
+    pend.map(function (t) { return NOMES[t] + " · último dado " + (ult[t] ? ult[t].toLocaleString("pt-BR") : "—"); }));
+}
+
+(async function () {
+  let env = {};
+  try { env = lerEnv(); } catch (e) {}
+  try { checarOutros(env); } catch (e) {}
+  try { await checarReport(env); } catch (e) { log("não conferi o Report (" + String(e.message || e).split("\n")[0] + ")"); }
+  try {
+    if (!robosDoTelao().length) { religar("robô do telão não estava rodando"); alertar(env, "telao-religado", "robô do telão religado", ["Motivo: não estava rodando"]); return; }
     try {
       const pasta = path.join(env.PASTA || "", "telao-enviados");
       let ult = 0;
@@ -73,7 +125,7 @@ function lerEnv() {
       const { emOperacao } = require("./baixar.js");
       const operando = emOperacao() && emOperacao(Date.now() - LIMITE_ARQ_MIN * 60000);
       const lim = operando ? LIMITE_ARQ_MIN : LIMITE_ARQ_FORA_MIN, idadeArq = Math.round((Date.now() - ult) / 60000);
-      if (ult && idadeArq > lim) { religar("nenhum arquivo baixado há " + idadeArq + " min (limite " + lim + ")"); return; }
+      if (ult && idadeArq > lim) { const mot = "nenhum arquivo baixado há " + idadeArq + " min (limite " + lim + ")"; religar(mot); alertar(env, "telao-religado", "robô do telão religado", ["Motivo: " + mot]); return; }
     } catch (e) { log("não consegui ver a pasta telao-enviados (" + String(e.message || e).split("\n")[0] + ")"); }
     const html = fs.readFileSync(path.join(PASTA, "..", "tv.html"), "utf8");
     const chave = /sb_publishable_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_.-]{80,}/.exec(html)[0];
@@ -86,7 +138,7 @@ function lerEnv() {
     const r = await sb.from("dashboard_snapshots").select("atualizado_em").eq("pagina", "operacao").single();
     if (r.error) throw r.error;
     const idade = Math.round((Date.now() - new Date(r.data.atualizado_em)) / 60000);
-    if (idade > LIMITE_MIN) religar("dados do telão com " + idade + " min (limite " + LIMITE_MIN + ")");
+    if (idade > LIMITE_MIN) { const mot = "dados do telão com " + idade + " min (limite " + LIMITE_MIN + ")"; religar(mot); alertar(env, "telao-religado", "robô do telão religado", ["Motivo: " + mot]); }
     else log("ok · dados com " + idade + " min");
   } catch (e) {
     log("não consegui conferir (" + String(e.message || e).split("\n")[0] + "); não religo");
