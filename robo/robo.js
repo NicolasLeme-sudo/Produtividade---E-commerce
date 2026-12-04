@@ -302,6 +302,9 @@ async function vigiar(cfg) {
   const soDoRobo = !!cfg.WMS_USUARIO, DO_ROBO = /^Exportacao_[a-z]+_\d{6}\.tsv$/i;
   let ocupado = false;
   limpeza(cfg); setInterval(function () { limpeza(cfg); }, 6 * 3600 * 1000);   // ao ligar e a cada 6 h
+  // Nome da aba: as chamadas ao PowerShell trocam o título da janela; reaplica a cada 30 s.
+  const nomeAba = function () { process.title = "Robo do Telao"; };
+  nomeAba(); setInterval(nomeAba, 30 * 1000);
   log("Vigiando " + pasta + " · baixe os relatórios do WMS normalmente. Ctrl+C para parar.");
   await prepararIngest(cfg);
   // Com usuário do WMS no .env, o robô também baixa os relatórios sozinho.
