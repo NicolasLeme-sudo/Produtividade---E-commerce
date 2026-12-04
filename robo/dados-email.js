@@ -16,10 +16,13 @@ function diaOperacional(d) {
 
 // Cliente do Supabase com o mesmo login do robô (só leitura aqui).
 async function cliente(cfg) {
+  const BL = require("./banco-local"), modo = BL.modo(cfg);
+  if (modo === "forcar" || (modo && BL.pendente(cfg))) return BL.criarCliente(cfg);   // banco no notebook (04/12)
   const ing = fs.readFileSync(path.join(RAIZ, "ingest.js"), "utf8");
   const url = /SUPABASE_URL\s*=\s*"([^"]+)"/.exec(ing)[1], key = /SUPABASE_ANON_KEY\s*=\s*"([^"]+)"/.exec(ing)[1];
   const sb = require("@supabase/supabase-js").createClient(url, key);
   const { error } = await sb.auth.signInWithPassword({ email: cfg.PROD_EMAIL, password: cfg.PROD_SENHA });
+  if (error && modo && BL.restrito(error.message)) { BL.semear(cfg); return BL.criarCliente(cfg); }
   if (error) throw new Error("login no Produtividade: " + error.message);
   return sb;
 }

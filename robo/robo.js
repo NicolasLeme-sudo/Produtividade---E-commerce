@@ -18,6 +18,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const BL = require("./banco-local");
 
 const RAIZ = __dirname;
 const TESTE = process.argv.includes("--teste");
@@ -97,8 +98,8 @@ function arquivoComoFile(arq) {
     arrayBuffer: async function () { const b = fs.readFileSync(arq); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); },
   };
 }
-function carregarIngest(modoTeste) {
-  const supabaseLib = require("@supabase/supabase-js");
+function carregarIngest(modoTeste, bancoLib) {
+  const supabaseLib = bancoLib || require("@supabase/supabase-js");
   const inputs = {}, status = {};
   const elementoFalso = function (id) {
     return { id: id, hidden: false, textContent: "", className: "", value: "", innerHTML: "", style: {}, files: inputs[id] ? [inputs[id]] : [],
@@ -156,12 +157,33 @@ function bloquearEscrita(cliente) {
 
 /* ---------------- envio de um arquivo ---------------- */
 let ingest = null;
+// 04/12: banco restrito (cota) -> guarda no notebook (banco-local.js, SEM_BANCO=1) e confere o banco a cada 15 min.
+const ESPERA_BANCO = 15 * 60 * 1000;
+let tentouBanco = 0;
+async function ingestLocal(cfg) {
+  BL.semear(cfg, log);
+  const ing = carregarIngest(TESTE, BL.lib(cfg));
+  ing.local = true;
+  log("Banco restrito: guardando no notebook (" + BL.pasta(cfg) + ")");
+  return ing;
+}
 async function prepararIngest(cfg) {
-  if (ingest) return ingest;
-  ingest = carregarIngest(TESTE);
+  const modo = TESTE ? "" : BL.modo(cfg);
+  if (ingest && !(ingest.local && modo === "1" && Date.now() - tentouBanco >= ESPERA_BANCO)) return ingest;
+  if (modo === "forcar") return (ingest = await ingestLocal(cfg));
+  const anterior = ingest, novo = carregarIngest(TESTE);
   if (!cfg.PROD_EMAIL || !cfg.PROD_SENHA) throw new Error("Preencha PROD_EMAIL e PROD_SENHA no arquivo .env");
-  const r = await ingest.cliente.auth.signInWithPassword({ email: cfg.PROD_EMAIL, password: cfg.PROD_SENHA });
-  if (r.error) { ingest = null; throw new Error("Login do robô falhou: " + r.error.message); }
+  tentouBanco = Date.now();
+  const r = await novo.cliente.auth.signInWithPassword({ email: cfg.PROD_EMAIL, password: cfg.PROD_SENHA });
+  if (r.error) {
+    if (modo && (BL.restrito(r.error.message) || BL.pendente(cfg))) return (ingest = anterior || await ingestLocal(cfg));
+    ingest = null; throw new Error("Login do robô falhou: " + r.error.message);
+  }
+  if (modo && BL.pendente(cfg)) {
+    try { await BL.voltar(cfg, novo.cliente, log); }
+    catch (e) { log("ERRO ao voltar para o banco: " + e.message + " · sigo no notebook"); return (ingest = anterior || await ingestLocal(cfg)); }
+  }
+  ingest = novo;
   log("Conectado ao Produtividade como " + cfg.PROD_EMAIL + (TESTE ? " (modo teste: nada será gravado)" : ""));
   return ingest;
 }
@@ -196,7 +218,7 @@ async function enviar(arq, cfg, repeticao) {
   const ok = st && st.className.indexOf("erro") === -1 && /✓/.test(msg);
   // 26/11: depois de ~18 h no ar a sessão do robô no banco deixou de valer e TODA gravação falhou com "row-level security policy"
   // (o telão ficou parado de 08h45 às 10h36). Erro desse tipo = entra de novo e tenta mais uma vez.
-  if (!ok && !repeticao && /row-level security|JWT|not authenticated|permission denied|401/i.test(msg)) {
+  if (!ok && !repeticao && /row-level security|JWT|not authenticated|permission denied|401|restricted|exceed_egress/i.test(msg)) {
     log("   sessão do robô no banco inválida (" + msg.slice(0, 80) + ") · entrando de novo e reenviando");
     ingest = null;
     return enviar(arq, cfg, true);
@@ -339,7 +361,7 @@ async function vigiar(cfg) {
   }, INTERVALO_MS);
 }
 
-module.exports = { lerEnv: lerEnv, log: log, maisAntigoOp: maisAntigoOp, maisNovoOp: maisNovoOp, prepararIngest: prepararIngest };
+module.exports = { lerEnv: lerEnv, log: log, maisAntigoOp: maisAntigoOp, maisNovoOp: maisNovoOp, prepararIngest: prepararIngest, enviar: enviar };
 
 /* ---------------- início ---------------- */
 if (require.main === module) (async function () {
