@@ -323,6 +323,16 @@ async function vigiar(cfg) {
     finally { emailOcupado = false; }
   };
   setInterval(verEmails, 60 * 1000);   // de minuto em minuto: o fechamento não pode sair atrasado
+  // Telão pela Cloudflare (04/12, Supabase restrito): publica o que mudou no banco do notebook a cada 2 min (CF_URL no .env).
+  if (cfg.CF_URL) {
+    let cfOcupado = false;
+    const cf = async function () {
+      if (cfOcupado) return; cfOcupado = true;
+      try { await require("./nuvem-cf").publicar(cfg, log); } catch (e) { log("ERRO na Cloudflare: " + e.message); }
+      cfOcupado = false;
+    };
+    cf(); setInterval(cf, 2 * 60 * 1000);
+  }
   if (cfg.WMS_USUARIO) {
     // Erro no baixador: tenta de novo em 1 min aqui mesmo (o robô só para quando você desliga).
     const ligarBaixador = function () {

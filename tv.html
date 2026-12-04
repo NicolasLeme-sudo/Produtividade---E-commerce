@@ -30,6 +30,7 @@
 -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="regras-black.js"></script>
+<script src="banco-cf.js"></script>
 <style>
 html,body{margin:0;height:100%;background:#05080E;overflow:hidden}
 *{box-sizing:border-box}
@@ -463,6 +464,10 @@ var SUPABASE_URL = 'https://vehfchdfbukrbcedciiy.supabase.co';
 var SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZlaGZjaGRmYnVrcmJjZWRjaWl5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwMDI5NjksImV4cCI6MjEwNTU3ODk2OX0.zuHswp3JIts2jeA_AOj7DIXo7no7Ql33BPNVX4oePL8';
 var DOMINIO_LOGIN = '@vulcabras.com';
 var sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'telao-produtividade' } });
+// 04/12: Supabase do telão restrito (cota de tráfego). Com o endereço preenchido, o telão lê da Cloudflare (banco-cf.js);
+// ?banco=supabase volta ao Supabase. Login e perfil (admin/gestao) vêm do Worker.
+var CF_URL = '';
+if (CF_URL && Q.get('banco') !== 'supabase' && window.BancoCF) sb = BancoCF.criarCliente(CF_URL);
 
 /* ================= DIA EXIBIDO ================= */
 // Padrão: o dia operacional de hoje. Dá para escolher outro clicando na data embaixo do relógio,
