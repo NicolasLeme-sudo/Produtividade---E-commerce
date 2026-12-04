@@ -466,7 +466,7 @@ var DOMINIO_LOGIN = '@vulcabras.com';
 var sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'telao-produtividade' } });
 // 04/12: Supabase do telão restrito (cota de tráfego). Com o endereço preenchido, o telão lê da Cloudflare (banco-cf.js);
 // ?banco=supabase volta ao Supabase. Login e perfil (admin/gestao) vêm do Worker.
-var CF_URL = '';
+var CF_URL = 'https://telao-dados.telao-ecommerce.workers.dev';
 if (CF_URL && Q.get('banco') !== 'supabase' && window.BancoCF) sb = BancoCF.criarCliente(CF_URL);
 
 /* ================= DIA EXIBIDO ================= */

@@ -5,4 +5,4 @@ compatibility_date = "2026-11-01"
 # id criado por: npx wrangler kv namespace create TELAO
 [[kv_namespaces]]
 binding = "TELAO"
-id = "PREENCHER"
+id = "e3fd2b154f0446c59f59d103027be902"
