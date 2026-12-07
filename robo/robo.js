@@ -207,6 +207,10 @@ async function enviar(arq, cfg, repeticao) {
     log((id.ignorado ? "Reconhecido, mas ainda não enviado (fase 2): " + id.ignorado : "Não reconhecido") + " · " + path.basename(arq) + (id.ignorado ? "" : " · colunas: " + id.cab.slice(0, 6).join(" | ")));
     return false;
   }
+  // 07/12: cópia na central local (só com CENTRAL=1). Sem await de propósito: o banco local nunca segura a rodada.
+  if (cfg.CENTRAL === "1" && !TESTE && !repeticao) {
+    try { require("./central").guardar(cfg, arq, id.rel, log); } catch (e) { log("   Central: " + e.message); }
+  }
   let ing = await prepararIngest(cfg);
   ing = await garantirSessao(cfg, ing);
   log("Enviando " + id.rel.nome + " · " + path.basename(arq) + " (" + Math.round(fs.statSync(arq).size / 1024) + " KB)");
@@ -374,7 +378,7 @@ async function vigiar(cfg) {
   }, INTERVALO_MS);
 }
 
-module.exports = { lerEnv: lerEnv, log: log, maisAntigoOp: maisAntigoOp, maisNovoOp: maisNovoOp, prepararIngest: prepararIngest, enviar: enviar };
+module.exports = { lerEnv: lerEnv, log: log, identificar: identificar, maisAntigoOp: maisAntigoOp, maisNovoOp: maisNovoOp, prepararIngest: prepararIngest, enviar: enviar };
 
 /* ---------------- início ---------------- */
 if (require.main === module) (async function () {
