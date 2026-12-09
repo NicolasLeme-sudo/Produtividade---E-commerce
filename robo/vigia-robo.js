@@ -68,6 +68,8 @@ function lerEnv() {
    atualização do dia. Cada alerta sai no máximo 1 vez a cada 2 h (vigia-alertas.json). Erro no e-mail nunca para o vigia. */
 const ARQ_ALERTAS = path.join(PASTA, "vigia-alertas.json");
 const ALERTA_REPETE_MIN = 120;
+// 09/12: e-mail "Report com tela sem a atualização de hoje" desligado a pedido (true volta a enviar).
+const ALERTA_REPORT = false;
 function alertar(env, chave, assunto, linhas) {
   try {
     if (!env.EMAIL_TESTE) return;
@@ -93,6 +95,7 @@ function checarOutros(env) {
 }
 // Report: depois das 09h (seg a sáb), cada tela precisa ter recebido a atualização do dia (import_log desde 01h).
 async function checarReport(env) {
+  if (!ALERTA_REPORT) return;
   const agora = new Date();
   if (agora.getDay() === 0 || agora.getHours() < 9 || agora.getHours() >= 22) return;
   const RR = path.join(PASTA, "..", "..", "Robos", "robo-report");
