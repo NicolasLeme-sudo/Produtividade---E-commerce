@@ -1228,7 +1228,8 @@ function processarVinculacaoReversa(orReversaRows, indiceBaseAtivos, indicePorPr
 // Mesmo relatório e mesmos status do Report E-commerce (ver calcularStatus()
 // do ingest.js de lá) — mais confiável que o Gerenciador de Ondas em tela
 // porque cobre o pedido do início ("01 - Gerar") ao fim.
-var STATUS_AGUARDANDO_ONDA = ["IMPORTADO", "AG. FORMACAO DE ROMANEIO/ONDA", "QUARENTENA"].map(normalizarTexto);
+// QUARENTENA fica fora de tudo (10/12): são pedidos com cancelamento já solicitado ao fiscal.
+var STATUS_AGUARDANDO_ONDA = ["IMPORTADO", "AG. FORMACAO DE ROMANEIO/ONDA"].map(normalizarTexto);
 var STATUS_EM_SEPARACAO = ["AG. SEPARACAO", "SEPARACAO INICIADA", "AG. RESOLUCAO QUEBRA - SEPARACAO"].map(normalizarTexto);
 
 function processarAcompanhamentoOp(rows, pedidosComCorte) {
@@ -1284,11 +1285,12 @@ function dataHoraParaMs(valor) {
   return new Date(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)).getTime();
 }
 
-// Índice em ETAPAS_OPERACAO, ou -1 (cancelado, despachado ou status desconhecido).
+// Índice em ETAPAS_OPERACAO, ou -1 (cancelado, em quarentena, despachado ou status desconhecido).
 function etapaDoPedido(row) {
   var cancelado = normalizarTexto(obterCampo(row, ["Cancelado Pelo ERP"]));
   if (cancelado === "SIM" || cancelado === "S" || cancelado === "TRUE" || cancelado === "1") return -1;
   var status = normalizarTexto(obterCampo(row, ["Status da Nota Fiscal"]));
+  if (status === "QUARENTENA") return -1;
   var tem = function (col) { var v = obterCampo(row, [col]); return v !== undefined && v !== null && String(v).trim() !== ""; };
   if (STATUS_AGUARDANDO_ONDA.indexOf(status) !== -1) return 0;
   if (STATUS_EM_SEPARACAO.indexOf(status) !== -1) return 1;
