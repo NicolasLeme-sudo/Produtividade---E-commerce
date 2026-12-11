@@ -104,6 +104,16 @@ function diasCorridos(ms) {
   return Math.round((b - a) / 86400000);
 }
 function marcarRodada() { try { fs.writeFileSync(ARQ_ULTIMA, new Date().toISOString()); } catch (e) {} }
+// 11/12: o notebook dormiu em 10/12 às 19h14 com o robô vivo. Na volta a rodada foi só de hoje e o 2º turno de ontem ficou sem
+// Kardex (expedição de 10/12: 6.262 pedidos no telão para 7.860 no Report). A recuperação só existia ao religar o robô.
+// Dia anterior "aberto" = a última rodada completa foi num dia operacional anterior e antes do fim do 2º turno.
+function diaAnteriorAberto() {
+  let u; try { u = new Date(fs.readFileSync(ARQ_ULTIMA, "utf8").trim()); } catch (e) { return false; }
+  if (isNaN(u) || +diaOperacional(u) >= +diaOperacional(new Date())) return false;
+  if (u.getHours() < 1) return false;                          // rodou depois da meia-noite: o 2º turno (até 00h16) fechou
+  if (u.getDay() === 6 && u.getHours() >= 22) return false;    // sábado: a HE vai até 22h
+  return true;
+}
 function inicioDoDia() {
   if (PERIODO.de) return PERIODO.de;
   if (incluirOntem && inicioPrimeira) return new Date(inicioPrimeira);
@@ -750,6 +760,11 @@ async function iniciar(cfg, log, opcoes) {
       log(operando ? "Horário de operação: atualizando os 6 relatórios" : "Fora do horário de operação: só Acompanhamento OP e Itens de NF");
       if (modoAnterior !== null) { proximo.rapido = 0; proximo.lento = 0; proximo.black = 0; }   // mudou o modo: roda já
       modoAnterior = operando;
+    }
+    if (operando && !incluirOntem && !PERIODO.de && diaAnteriorAberto()) {   // voltou de uma parada (notebook dormiu): completa o dia que ficou aberto
+      incluirOntem = true; inicioPrimeira = calcularInicioPrimeira();
+      proximo.rapido = 0; proximo.lento = 0;
+      log("Voltou de uma parada: rodada de " + ddmmaaaa(inicioPrimeira) + " até hoje (completa o dia que ficou aberto)");
     }
     const so = operando ? null : SO_FORA_OPERACAO;
     const ag = minAgora();
