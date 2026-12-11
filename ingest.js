@@ -1502,22 +1502,66 @@ function juntarFaturado(op, novo) {
 // rodada soma os pedidos faturados que ainda não tinham sido contados (op.fatVistos guarda os ids dos últimos 4 dias). Vale de FAT_OP_INI em diante;
 // os dias anteriores ficam como o Itens de NF gravou (histórico) e ele não sobrescreve mais os dias seguintes.
 var FAT_OP_INI = "2026-11-21";
+// 11/12: os ids vistos ficam FAT_VISTOS_DIAS dias e pedido faturado antes disso é ignorado. Antes a lista guardava os 4 dias
+// mais recentes e um pedido parado no WMS havia mais tempo ganhava a chave do seu dia de novo a cada rodada: era somado a cada
+// 10 min (01/12 mostrou R$ 6,77 M para R$ 2,33 M reais). Os dias mais antigos vêm do Report (completarFaturadoReport).
+var FAT_VISTOS_DIAS = 4;
+function diaAtrasISO(n) { var d = new Date(); d.setDate(d.getDate() - n); return paraDataISOLocal(d); }
 function juntarFaturadoOp(op) {
   var ped = op.pedidos || {}, marcas = op.marcas || {}, vistos = op.fatVistos || {}, f = op.fatDias || {};
   if (!op.fatOpIni) { op.fatOpIni = FAT_OP_INI; Object.keys(f).forEach(function (d) { if (d >= FAT_OP_INI) delete f[d]; }); }
+  var limite = diaAtrasISO(FAT_VISTOS_DIAS - 1);
   Object.keys(ped).forEach(function (p) {
     var ms = ped[p][7]; if (!ms) return;
     var dia = paraDataISOLocal(new Date(ms));
-    if (dia < FAT_OP_INI) return;
+    if (dia < FAT_OP_INI || dia < limite) return;
     var v = vistos[dia] || (vistos[dia] = {});
     if (v[p]) return;
-    v[p] = 1;
     var d = f[dia] || (f[dia] = { itens: 0, notas: 0, rs: 0, marcas: {} }), it = ped[p][1], rs = ped[p][6] || 0, m = marcas[p] || "Olympikus";
+    v[p] = [it, Math.round(rs * 100) / 100, m];   // guarda o valor: entra na soma do dia se o Report ainda não tiver o pedido
     d.itens += it; d.notas++; d.rs += rs;
     var mm = d.marcas[m] || (d.marcas[m] = { itens: 0, rs: 0 }); mm.itens += it; mm.rs += rs;
   });
-  var vo = {}; Object.keys(vistos).sort().slice(-4).forEach(function (d) { vo[d] = vistos[d]; }); op.fatVistos = vo;
+  var vo = {}; Object.keys(vistos).sort().forEach(function (d) { if (d >= limite) vo[d] = vistos[d]; }); op.fatVistos = vo;
   var o = {}; Object.keys(f).sort().slice(-100).forEach(function (d) { o[d] = f[d]; }); op.fatDias = o;
+}
+
+// Faturado por dia vindo do Report (11/12): o OP é uma foto do que está em operação, então a nota faturada e coletada entre
+// duas rodadas (de madrugada, quase todas) não aparecia. A tabela pedidos do Report guarda todos. Os FAT_REP_DIAS dias mais
+// recentes são regravados a cada rodada = Report + pedidos que o telão viu faturar e o Report ainda não tem (ele grava
+// 5x por dia). Dias mais antigos ficam como estão. A limpeza do Report tira pedido encerrado há mais de DIAS_PEDIDOS dias
+// (backup-supabase\semanal.js, 10 em 11/12), então FAT_REP_DIAS tem de ficar abaixo disso. Sem resposta do Report, fica a conta do OP.
+var FAT_REP_DIAS = 5;
+var REPORT_RPC = "https://tawliuofpmfohylqdnix.supabase.co/rest/v1/rpc/produtividade_faturado";
+var REPORT_CHAVE = "sb_publishable__a5cJ6yFJIMgf505C4v7vQ_igDbuv5k";
+async function completarFaturadoReport(op) {
+  var de = diaAtrasISO(FAT_REP_DIAS - 1), ate = diaAtrasISO(0), vistos = op.fatVistos || {}, ids = [];
+  Object.keys(vistos).forEach(function (d) { Object.keys(vistos[d]).forEach(function (p) { ids.push(Number(p)); }); });
+  var resp = await fetch(REPORT_RPC, { method: "POST",
+    headers: { apikey: REPORT_CHAVE, Authorization: "Bearer " + REPORT_CHAVE, "Content-Type": "application/json" },
+    body: JSON.stringify({ de: de, ate: ate, vistos: ids }) });
+  if (!resp.ok) throw new Error("Report respondeu " + resp.status);
+  var r = await resp.json();
+  if (!r || !Array.isArray(r.dias) || !r.dias.length) throw new Error("Report sem faturado no período");
+  var novo = {};
+  function somar(dia, m, notas, it, rs) {
+    if (dia < de || dia > ate) return;
+    var d = novo[dia] || (novo[dia] = { itens: 0, notas: 0, rs: 0, marcas: {} });
+    d.itens += it; d.notas += notas; d.rs += rs;
+    var mm = d.marcas[m] || (d.marcas[m] = { itens: 0, rs: 0 }); mm.itens += it; mm.rs += rs;
+  }
+  r.dias.forEach(function (x) { somar(String(x.dia).slice(0, 10), x.marca, Number(x.notas) || 0, Number(x.itens) || 0, Number(x.rs) || 0); });
+  var faltam = new Set((r.faltam || []).map(String));
+  Object.keys(vistos).forEach(function (dia) {
+    Object.keys(vistos[dia]).forEach(function (p) {
+      var v = vistos[dia][p];
+      if (faltam.has(p) && Array.isArray(v)) somar(dia, v[2], 1, v[0], v[1]);
+    });
+  });
+  var f = op.fatDias || {};
+  for (var i = FAT_REP_DIAS - 1; i >= 0; i--) { var dia = diaAtrasISO(i); if (novo[dia]) f[dia] = novo[dia]; }
+  op.fatDias = f;
+  op.fatReportEm = Date.now();
 }
 
 function resumoOperacao(op, diasExtras) {
@@ -1575,7 +1619,7 @@ function resumoOperacao(op, diasExtras) {
   r.maisAntigoDias = r.maisAntigo === null ? null : idadeDias(r.maisAntigo);
   r.caida = op.caidaDias || null;   // caída de pedidos por dia (Itens de NF)
   r.backlogDias = op.backlogDias || null;   // backlog inicial de cada dia (fixo o dia todo)
-  r.faturado = op.fatDias || null;  // faturado por dia: itens, notas e R$ (Itens de NF, Data de Emissão)
+  r.faturado = op.fatDias || null;  // faturado por dia: itens, notas e R$ (dias recentes: Report + OP; ver completarFaturadoReport)
   r.expedicao = resumoExpedicao(op);
   return r;
 }
@@ -1745,7 +1789,8 @@ async function atualizarOperacao(novo) {
   }
   if (novo.pedidos) atualizarSaldoExp(op, new Date());
   juntarFaturadoOp(op);
-  op.resumo = resumoOperacao(op, (await lerSnapshot("config")).dias_extras);
+  try { await completarFaturadoReport(op); } catch (e) { console.error("Faturado do Report indisponível (fica o do OP):", e.message || e); }
+  op.resumo =resumoOperacao(op, (await lerSnapshot("config")).dias_extras);
   await salvarSnapshot("operacao", op);
   return op.resumo;
 }
