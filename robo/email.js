@@ -321,19 +321,34 @@ function colmeiaPorUsuario(conferencia, dia) {
   var um = function (data, madrugada) {
     var reg = doDia((conferencia || {}).colmeiaMarcas, data), out = {};
     if (!reg) return out;
-    var ultimaDaHora = {}, anterior = {};
+    var ultimaDaHora = {}, anterior = {}, ultH = -1;
+    // marca depois da meia-noite (minuto 1440+) ainda é do dia operacional: entra na hora 23, não na madrugada (12/12)
     (reg.marcas || []).slice().sort(function (a, b) { return a[0] - b[0]; })
-      .forEach(function (mk) { ultimaDaHora[Math.floor(mk[0] / 60) % 24] = mk[1] || {}; });
+      .forEach(function (mk) { ultimaDaHora[Math.min(23, Math.floor(mk[0] / 60))] = mk[1] || {}; });
     Object.keys(ultimaDaHora).map(Number).sort(function (a, b) { return a - b; }).forEach(function (h) {
       var acum = ultimaDaHora[h], daMadrugada = h < MADRUGADA;
+      if (!daMadrugada) ultH = h;
       Object.keys(acum).forEach(function (u) {
         if (daMadrugada === !!madrugada) {
-          var arr = out[u] || (out[u] = new Array(24).fill(0));
-          arr[h] = Math.max(0, (acum[u] || 0) - (anterior[u] || 0));
+          var arr = out[u] || (out[u] = new Array(24).fill(0)), dl = (acum[u] || 0) - (anterior[u] || 0);
+          arr[h] = Math.max(0, dl);
+          // acumulado que cai (relatório reiniciado): desconta a queda das horas anteriores do operador
+          for (var j = h - 1, falta = -dl; j >= 0 && falta > 0; j--) { var t = Math.min(arr[j], falta); arr[j] -= t; falta -= t; }
         }
         anterior[u] = acum[u];
       });
     });
+    // o que o total do dia (confColmeiaUnitDia) tem a mais que as marcas (robô parado, notebook dormindo) vai na última hora com produção do operador
+    if (!madrugada && ultH >= 0) {
+      var tot = (doDia((conferencia || {}).confColmeiaUnitDia, data) || {}).itens || {};
+      Object.keys(tot).forEach(function (u) {
+        var resto = (tot[u] || 0) - (anterior[u] || 0);
+        if (resto <= 0) return;
+        var arr = out[u] || (out[u] = new Array(24).fill(0)), h = ultH;
+        for (var i = 23; i >= MADRUGADA; i--) if (arr[i] > 0) { h = i; break; }
+        arr[h] += resto;
+      });
+    }
     return out;
   };
   return somarEm(um(dia, false), um(proximoDia(dia), true));
