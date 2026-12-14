@@ -313,7 +313,7 @@ async function vigiar(cfg) {
   await prepararIngest(cfg);
   // Com usuário do WMS no .env, o robô também baixa os relatórios sozinho.
   // E-mails por hora para os canais do Teams: logo depois de cada rodada (dado fresco)
-  // e de 5 em 5 min, que é quando saem os fechamentos de turno (14h38, 17h23, 00h06, 00h25).
+  // e de 5 em 5 min, que é quando saem os fechamentos de turno (14h14, 17h06, 23h24, 23h45).
   const emails = require("./enviar-email");
   let emailOcupado = false;
   const verEmails = async function (fimDeRodada) {

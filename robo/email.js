@@ -20,9 +20,9 @@
 "use strict";
 
 var TURNOS = {
-  T01: { rot: "T01", ini: 5 * 60, fim: 14 * 60 + 48 },
-  T02: { rot: "T02", ini: 14 * 60 + 48, fim: 24 * 60 + 16 },
-  ADM: { rot: "ADM", ini: 7 * 60 + 55, fim: 17 * 60 + 33 }
+  T01: { rot: "T01", ini: 5 * 60, fim: 14 * 60 + 24 },
+  T02: { rot: "T02", ini: 14 * 60 + 24, fim: 23 * 60 + 34 },
+  ADM: { rot: "ADM", ini: 7 * 60 + 55, fim: 17 * 60 + 19 }
 };
 // Cores de etapa do padrão Vulcabras (docs/padrao-vulcabras, seção 2.4)
 var CORES = { sep: "#297ADF", conf: "#2EC4B6", exp: "#F6BD00", arm: "#F5A524" };
@@ -203,7 +203,7 @@ function turnoCadastrado(usuario) {
 // O robô troca o cadastro pelo da Base de Ativos do banco (dados-email.js · atualizarCadastro); o arquivo é só o de partida.
 function definirCadastro(mapa, lista) { if (mapa && typeof mapa === "object" && Object.keys(mapa).length) { CADASTRO = mapa; PESSOAS = lista || []; MEMO = {}; } }
 
-// Pelo PESO da produção até as 14h48, quando o T02 entra: quem produziu mais antes disso é da
+// Pelo PESO da produção até as 14h, quando o T02 entra (14h24): quem produziu mais antes disso é da
 // manhã (T01 ou ADM), senão é do T02. A 1ª produção sozinha não servia (o T02 começa 14h48 e as
 // peças das 14h jogavam a turma do T02 para dentro do T01), e a janela cheia do ADM também não
 // (ela vai até 17h33 e puxava a turma do Inbound T02 para o e-mail do ADM — 17/11). O ADM que

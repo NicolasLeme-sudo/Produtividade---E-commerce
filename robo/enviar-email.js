@@ -7,11 +7,11 @@
 
    Horários (minutos do DIA OPERACIONAL: 00h–01h conta como 1440+):
 
-     Outbound · T01   hora em hora 06h05 → 14h05   · fechamento do turno 14h38
-     Outbound · T02   hora em hora 16h05 → 00h05   · fechamento do turno 00h06
-     Inbound · ADM    hora em hora 09h05 → 17h05   · fechamento do turno 17h23
-     Inbound · T02    hora em hora 16h05 → 00h05   · fechamento do turno 00h06
-     Fechamento       só o do dia, 00h25 (Outbound e Inbound, com a coluna Turno)
+     Outbound · T01   hora em hora 06h05 → 14h05   · fechamento do turno 14h14
+     Outbound · T02   hora em hora 16h05 → 23h05   · fechamento do turno 23h24
+     Inbound · ADM    hora em hora 09h05 → 16h05   · fechamento do turno 17h06
+     Inbound · T02    hora em hora 16h05 → 23h05   · fechamento do turno 23h24
+     Fechamento       só o do dia, 23h45 (Outbound e Inbound, com a coluna Turno)
 
    O fechamento de turno sai uns 10 min antes do turno acabar, de propósito:
    o líder recebe com o turno ainda em pé.
@@ -38,13 +38,13 @@ const PS1 = path.join(__dirname, "enviar-outlook.ps1");
 // jeito. O líder recebe antes de bater o ponto mesmo com o WMS lento (17/11).
 const AGENDA = {
   // A coleta do fechamento começa o mais tarde possível, para não parar o time cedo demais
-  // (pedido de 17/11): Outbound 14h38 e 00h05 · ADM 17h20. A rodada leva ~6 min e o e-mail sai no fim dela.
-  "out-t01": { horas: [365, 845], fech: { de: 878, ate: 887 } },     // 06h05→14h05 · coleta 14h38, limite 14h47
-  "out-t02": { horas: [965, 1385], fech: { de: 1445, ate: 1455 } },  // 16h05→23h05 · coleta 00h05, limite 00h15
-  "in-adm":  { horas: [545, 1025], fech: { de: 1040, ate: 1050 } },  // 09h05→17h05 · coleta 17h20, limite 17h30
-  "in-t02":  { horas: [965, 1385], fech: { de: 1445, ate: 1455 } },  // 16h05→23h05 · coleta 00h05, limite 00h15
-  "fech-dia-out": { soDia: { de: 1460, ate: 1470 } },                // dia inteiro, entre 00h20 e 00h30
-  "fech-dia-in":  { soDia: { de: 1460, ate: 1470 } }
+  // (pedido de 17/11). Jornadas desde 14/12 (fim da 6x1): T01 05h00–14h24 · Comercial 07h55–17h19 · T02 14h24–23h34.
+  "out-t01": { horas: [365, 845], fech: { de: 854, ate: 863 } },     // 06h05→14h05 · coleta 14h14, limite 14h23
+  "out-t02": { horas: [965, 1385], fech: { de: 1404, ate: 1413 } },  // 16h05→23h05 · coleta 23h24, limite 23h33
+  "in-adm":  { horas: [545, 965], fech: { de: 1026, ate: 1036 } },   // 09h05→16h05 · coleta 17h06, limite 17h16
+  "in-t02":  { horas: [965, 1385], fech: { de: 1404, ate: 1413 } },  // 16h05→23h05 · coleta 23h24, limite 23h33
+  "fech-dia-out": { soDia: { de: 1425, ate: 1435 } },                // dia inteiro, entre 23h45 e 23h55
+  "fech-dia-in":  { soDia: { de: 1425, ate: 1435 } }
 };
 const TOLERANCIA = 45;   // minutos: passou disso, não manda atrasado (robô desligado, por exemplo)
 
