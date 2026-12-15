@@ -7,7 +7,7 @@
 
    Horários (minutos do DIA OPERACIONAL: 00h–01h conta como 1440+):
 
-     Outbound · T01   hora em hora 06h05 → 14h05   · fechamento do turno 14h14
+     Outbound · T01   hora em hora 06h05 → 14h05   · fechamento do turno 14h20
      Outbound · T02   hora em hora 16h05 → 23h05   · fechamento do turno 23h24
      Inbound · ADM    hora em hora 09h05 → 16h05   · fechamento do turno 17h06
      Inbound · T02    hora em hora 16h05 → 23h05   · fechamento do turno 23h24
@@ -39,7 +39,7 @@ const PS1 = path.join(__dirname, "enviar-outlook.ps1");
 const AGENDA = {
   // A coleta do fechamento começa o mais tarde possível, para não parar o time cedo demais
   // (pedido de 17/11). Jornadas desde 14/12 (fim da 6x1): T01 05h00–14h24 · Comercial 07h55–17h19 · T02 14h24–23h34.
-  "out-t01": { horas: [365, 845], fech: { de: 854, ate: 863 } },     // 06h05→14h05 · coleta 14h14, limite 14h23
+  "out-t01": { horas: [365, 845], fech: { de: 860, ate: 869 } },     // 06h05→14h05 · coleta 14h20 (T01 acaba 14h24; 14h14 saiu sem a hora das 14h, 15/12), limite 14h29
   "out-t02": { horas: [965, 1385], fech: { de: 1404, ate: 1413 } },  // 16h05→23h05 · coleta 23h24, limite 23h33
   "in-adm":  { horas: [545, 965], fech: { de: 1026, ate: 1036 } },   // 09h05→16h05 · coleta 17h06, limite 17h16
   "in-t02":  { horas: [965, 1385], fech: { de: 1404, ate: 1413 } },  // 16h05→23h05 · coleta 23h24, limite 23h33
