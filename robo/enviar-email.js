@@ -39,14 +39,25 @@ const PS1 = path.join(__dirname, "enviar-outlook.ps1");
 const AGENDA = {
   // A coleta do fechamento começa o mais tarde possível, para não parar o time cedo demais
   // (pedido de 17/11). Jornadas desde 14/12 (fim da 6x1): T01 05h00–14h24 · Comercial 07h55–17h19 · T02 14h24–23h34.
-  "out-t01": { horas: [365, 845], fech: { de: 860, ate: 869 } },     // 06h05→14h05 · coleta 14h20 (T01 acaba 14h24; 14h14 saiu sem a hora das 14h, 15/12), limite 14h29
-  "out-t02": { horas: [965, 1385], fech: { de: 1404, ate: 1413 } },  // 16h05→23h05 · coleta 23h24, limite 23h33
-  "in-adm":  { horas: [545, 965], fech: { de: 1026, ate: 1036 } },   // 09h05→16h05 · coleta 17h06, limite 17h16
-  "in-t02":  { horas: [965, 1385], fech: { de: 1404, ate: 1413 } },  // 16h05→23h05 · coleta 23h24, limite 23h33
+  "out-t01": { horas: [365, 845], fech: { de: 860, ate: 890 } },     // 06h05→14h05 · coleta 14h20, sai quando as 3 exportações entrarem, limite 14h50
+  "out-t02": { horas: [965, 1385], fech: { de: 1404, ate: 1423 } },  // 16h05→23h05 · coleta 23h24, limite 23h43
+  "in-adm":  { horas: [545, 965], fech: { de: 1026, ate: 1056 } },   // 09h05→16h05 · coleta 17h06, limite 17h36
+  "in-t02":  { horas: [965, 1385], fech: { de: 1404, ate: 1423 } },  // 16h05→23h05 · coleta 23h24, limite 23h43
   "fech-dia-out": { soDia: { de: 1425, ate: 1435 } },                // dia inteiro, entre 23h45 e 23h55
   "fech-dia-in":  { soDia: { de: 1425, ate: 1435 } }
 };
 const TOLERANCIA = 45;   // minutos: passou disso, não manda atrasado (robô desligado, por exemplo)
+
+// 16/12: o fechamento do turno espera os relatórios da tabela entrarem no banco depois do início da janela (fech.de).
+// Antes saía no fim dos downloads, com o Kardex ainda sendo gravado, e ia sem a última hora. No limite (fech.ate) sai como estiver.
+const FONTES_FECH = { "out-t01": ["sep", "conf", "exp"], "out-t02": ["sep", "conf", "exp"], "in-adm": ["arm"], "in-t02": ["arm"] };
+function fontesProntas(id, fontes, agora) {
+  const ag = AGENDA[id], min = minutoOperacional(agora);
+  if (!ag || !ag.fech || min >= ag.fech.ate) return true;
+  const inicio = new Date(agora); inicio.setSeconds(0, 0);
+  const desde = +inicio - (min - ag.fech.de) * 60000;
+  return (FONTES_FECH[id] || []).every(function (k) { return (fontes || {})[k] >= desde; });
+}
 
 function minutoOperacional(d) {
   d = d || new Date();
@@ -76,7 +87,8 @@ function pendentes(blocos, minAgora, feitos, fimDeRodada) {
       return;
     }
     // fechamento do turno tem prioridade sobre a hora cheia
-    if (naHora(ag.fech) && !feitos[b.id + "|fech"]) {
+    // o fechamento é conferido de minuto em minuto na janela; quem segura o envio é o fontesProntas (verificar)
+    if (minAgora >= ag.fech.de && minAgora < ag.fech.ate + TOLERANCIA && !feitos[b.id + "|fech"]) {
       saida.push({ bloco: b, chave: b.id + "|fech", fech: 1, horaTexto: "fechamento do turno" });
       return;
     }
@@ -146,6 +158,7 @@ async function verificar(cfg, log, opcoes) {
   let n = 0;
   for (const item of lista) {
     const b = item.bloco;
+    if (!opcoes.forcar && item.chave === b.id + "|fech" && !fontesProntas(b.id, t.fontes, agora)) continue;   // tenta de novo no próximo minuto
     const total = totalDoBloco(b);
     if (!total) { semDado[dia + "|" + item.chave] = agoraMs; continue; }   // sem produção (nem no fechamento: dia sem operação, 21/11 e 22/11): não manda e-mail vazio
     // PAUSAR_CANAIS no .env (26/11): canais de produtividade do Teams pausados (ex.: OUT_T01,OUT_T02,IN_ADM,IN_T02). Só o que vai para o
@@ -183,7 +196,7 @@ async function verificar(cfg, log, opcoes) {
   return n;
 }
 
-module.exports = { verificar: verificar, AGENDA: AGENDA, minutoOperacional: minutoOperacional, pendentes: pendentes, mandar: mandar };
+module.exports = { verificar: verificar, AGENDA: AGENDA, minutoOperacional: minutoOperacional, pendentes: pendentes, fontesProntas: fontesProntas, mandar: mandar };
 
 /* ---------------- uso à mão ---------------- */
 if (require.main === module) {
