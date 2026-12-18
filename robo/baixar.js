@@ -587,6 +587,9 @@ async function iniciar(cfg, log, opcoes) {
   }
 
   const pendentes = new Set();   // downloads terminando em 2º plano
+  // 18/12: relatório que falhou na rodada (ex.: Colmeia das 13h00 não veio) é tentado de novo no fim da MESMA
+  // rodada; antes só voltava 30 min depois e o telão ficava preso no horário da fonte que faltou.
+  const falhouNaRodada = new Set();
   async function rodar(tela, refazendo) {
     if (Date.now() < st.pausaAte) return;
     const t0 = Date.now();
@@ -609,9 +612,10 @@ async function iniciar(cfg, log, opcoes) {
       st.falhasSeguidas = 0;
       const fim = salvo.then(function (arq) {
         pendentes.delete(fim);
+        falhouNaRodada.delete(tela.id);
         log("Baixado " + tela.nome + " em " + Math.round((Date.now() - t0) / 1000) + " s · " + path.basename(arq));
         return arq;
-      }, function (e) { pendentes.delete(fim); log("ERRO ao salvar " + tela.nome + ": " + e.message.split("\n")[0]); return null; });
+      }, function (e) { pendentes.delete(fim); falhouNaRodada.add(tela.id); log("ERRO ao salvar " + tela.nome + ": " + e.message.split("\n")[0]); return null; });
       pendentes.add(fim);
       // Pula (26/11): nas ondas sinalizadas (TRATAR/PULA/PENDENCIA) abre o Acompanhamento da Separação, exporta e fecha, e volta ao mesmo gerenciador.
       if (tela.id === "cortetela") {   // o Relatório de Corte (logo a seguir) começa no corte mais antigo em tela
@@ -701,6 +705,7 @@ async function iniciar(cfg, log, opcoes) {
         if (aba) { try { await aba.page.close({ runBeforeUnload: false }); } catch (x) {} delete abas[tela.id]; }
         return rodar(tela, true);
       }
+      falhouNaRodada.add(tela.id);
       if (e instanceof ErroLogin) {
         st.pausaAte = Date.now() + PAUSA_LOGIN_FALHOU;
         log("ERRO " + e.message + " · tento de novo em 30 min");
@@ -718,6 +723,18 @@ async function iniciar(cfg, log, opcoes) {
       await conectar();
     }
     for (const tela of TELAS) if (tela.grupo === nome && (!so || so.indexOf(tela.id) !== -1)) await rodar(tela);
+  }
+
+  // Fim da rodada: espera os downloads em 2º plano e tenta de novo, uma vez, só o que falhou (rápido e lento).
+  async function repescagem() {
+    await Promise.all(Array.from(pendentes));
+    const falhas = TELAS.filter(function (t) { return falhouNaRodada.has(t.id) && (t.grupo === "rapido" || t.grupo === "lento"); });
+    if (!falhas.length || Date.now() < st.pausaAte) return;
+    if (Math.min(proximo.rapido, proximo.lento) - Date.now() < 3 * MIN) { log("   Repescagem: " + falhas.map(function (t) { return t.nome; }).join(", ") + " fica para a próxima rodada (começa em menos de 3 min)"); return; }
+    log("Repescagem: tentando de novo " + falhas.map(function (t) { return t.nome; }).join(", "));
+    for (const t of falhas) { falhouNaRodada.delete(t.id); await rodar(t); }
+    await Promise.all(Array.from(pendentes));
+    falhas.forEach(function (t) { log("   Repescagem " + t.nome + ": " + (falhouNaRodada.has(t.id) ? "falhou de novo (fica para a próxima rodada)" : "ok")); });
   }
 
   if (opcoes.umaVez) {
@@ -779,7 +796,9 @@ async function iniciar(cfg, log, opcoes) {
       if (g === "black" && operando && Math.min(proximo.rapido, proximo.lento) - Date.now() < 4 * MIN) continue;
       if (Date.now() >= proximo[g]) {
         proximo[g] = proximoDoRelogio(intervalo[g]);
+        if (g === "rapido") falhouNaRodada.clear();
         await grupo(g, so);
+        if (g === "lento" && operando) await repescagem();
         if (g === "lento" && operando) {
           marcarRodada();                               // dia da última rodada completa: a 1ª depois de religar volta até ele
           if (opcoes.aoFimDaRodada) { try { await opcoes.aoFimDaRodada(); } catch (e) { log("   aviso de fim de rodada falhou: " + e.message); } }
