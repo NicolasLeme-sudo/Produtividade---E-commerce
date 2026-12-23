@@ -20,7 +20,7 @@ Cada repositório tem também o seu próprio `CLAUDE.md`, com os detalhes do pro
 | Projeto | Pasta / repositório | Supabase | Observação |
 |---|---|---|---|
 | Report E-commerce | `report-ecommerce` | `tawliuofpmfohylqdnix` | Referência de arquitetura e identidade para todos |
-| Report DISTR (Distribuidora) | `report-DISTR` | `qaehjplsasumuhszjcnu` | Estoque, embarque, ressuprimento, forecast |
+| Report DISTR (Distribuidora) | `report-DISTR` | `ynvjnqiswknhzfipyuch` | Estoque, embarque, ressuprimento, forecast |
 | Produtividade E-commerce + Telão | `Produtividade---E-commerce` | `vehfchdfbukrbcedciiy` | https://produtividadee-commerce.vercel.app · telão em /tv.html |
 | Checklist de Setores | `Checklist-CD` | `izqmncxmxkvmsuutbsnl` | React via Babel no navegador |
 | Inventário E-commerce | `Inventario---Dashboard` | `juoibcncsehzdelkhcnk` | index.html + gerador.html |
