@@ -167,7 +167,27 @@ async function voltar(cfg, banco, log) {
   return n;
 }
 
-module.exports = { modo: modo, restrito: restrito, pasta: pasta, pendente: pendente, semear: semear, criarCliente: criarCliente, lib: lib, voltar: voltar };
+// Espelho (28/12): o notebook é o banco principal; copia para o Supabase as páginas que mudaram desde a última cópia.
+// Os hashes ficam só na memória: ao religar o robô, a 1ª cópia manda todas as páginas.
+const espelhados = {};
+async function espelhar(cfg, banco, log) {
+  const linhas = ler(path.join(pasta(cfg), "dashboard_snapshots.json"), []);
+  const mudou = linhas.map(function (l) {
+    return { l: l, h: crypto.createHash("sha1").update(JSON.stringify([l.dados, l.atualizado_em])).digest("hex") };
+  }).filter(function (x) { return x.l.pagina && espelhados[x.l.pagina] !== x.h; });
+  if (!mudou.length) return 0;
+  const sessao = await banco.auth.getSession();
+  const userId = sessao.data && sessao.data.session ? sessao.data.session.user.id : null;
+  for (const x of mudou) {
+    const g = await banco.from("dashboard_snapshots").upsert({ pagina: x.l.pagina, dados: x.l.dados, atualizado_em: x.l.atualizado_em || new Date().toISOString(), atualizado_por: userId }, { onConflict: "pagina" });
+    if (g.error) throw new Error("gravar " + x.l.pagina + ": " + g.error.message);
+    espelhados[x.l.pagina] = x.h;
+  }
+  if (log) log("Espelho no Supabase: " + mudou.map(function (x) { return x.l.pagina; }).join(", "));
+  return mudou.length;
+}
+
+module.exports = { modo: modo, restrito: restrito, pasta: pasta, pendente: pendente, semear: semear, criarCliente: criarCliente, lib: lib, voltar: voltar, espelhar: espelhar };
 
 /* ---------------- preparar o banco local ---------------- */
 if (require.main === module) (async function () {

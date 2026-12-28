@@ -169,6 +169,9 @@ async function ingestLocal(cfg) {
 }
 async function prepararIngest(cfg) {
   const modo = TESTE ? "" : BL.modo(cfg);
+  // 28/12: com o telão pela Cloudflare, o notebook é o banco principal (a Cloudflare publica dele);
+  // o Supabase vira secundário e recebe a cópia do espelho (ver "Espelho no Supabase" abaixo).
+  if (modo === "1" && cfg.CF_URL) return (ingest && ingest.local) ? ingest : (ingest = await ingestLocal(cfg));
   if (ingest && !(ingest.local && modo === "1" && Date.now() - tentouBanco >= ESPERA_BANCO)) return ingest;
   if (modo === "forcar") return (ingest = await ingestLocal(cfg));
   const anterior = ingest, novo = carregarIngest(TESTE);
@@ -327,6 +330,25 @@ async function vigiar(cfg) {
     finally { emailOcupado = false; }
   };
   setInterval(verEmails, 60 * 1000);   // de minuto em minuto: o fechamento não pode sair atrasado
+  // Espelho no Supabase (28/12): o telão lê da Cloudflare; o site e o backup leem do Supabase. A cada 10 min manda
+  // para o Supabase só as páginas que mudaram no notebook (gravação não conta na cota de tráfego). Falha nunca para o robô.
+  if (!TESTE && BL.modo(cfg) === "1" && cfg.CF_URL) {
+    let espelho = null, espOcupado = false;
+    const espelhar = async function () {
+      if (espOcupado) return; espOcupado = true;
+      try {
+        if (!espelho) {
+          const cli = carregarIngest(false).cliente;
+          const r = await cli.auth.signInWithPassword({ email: cfg.PROD_EMAIL, password: cfg.PROD_SENHA });
+          if (r.error) throw new Error("login: " + r.error.message);
+          espelho = cli;
+        }
+        await BL.espelhar(cfg, espelho, log);
+      } catch (e) { espelho = null; log("Espelho no Supabase: " + e.message + " · telão segue pela Cloudflare"); }
+      espOcupado = false;
+    };
+    setTimeout(espelhar, 60 * 1000); setInterval(espelhar, 10 * 60 * 1000);
+  }
   // Telão pela Cloudflare (04/12, Supabase restrito): publica o que mudou no banco do notebook a cada 2 min (CF_URL no .env).
   if (cfg.CF_URL) {
     let cfOcupado = false;
