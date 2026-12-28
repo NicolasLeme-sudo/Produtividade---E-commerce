@@ -39,7 +39,10 @@ async function publicar(cfg, log) {
   if (!objs) return 0;
   // hashes só na memória: ao religar o robô, publica tudo de novo (Worker novo ou apagado não fica sem dado)
   const est = ler(arqEstado) || {};
-  if (est.dia !== hoje()) { est.dia = hoje(); est.gravacoes = 0; }
+  // historico (28/12): total de cada dia (10 dias) para o Vigia Supabase avisar perto do limite de 1.000 gravações da Cloudflare
+  est.hist = est.hist || {};
+  if (est.dia !== hoje()) { if (est.dia) est.hist[est.dia] = est.gravacoes || 0; est.dia = hoje(); est.gravacoes = 0; }
+  Object.keys(est.hist).sort().slice(0, -10).forEach(function (d) { delete est.hist[d]; });
   est.hash = enviados[cfg.CF_URL] = enviados[cfg.CF_URL] || {};
   let n = 0;
   for (const chave of Object.keys(objs)) {
@@ -56,7 +59,7 @@ async function publicar(cfg, log) {
     if (!r.ok) throw new Error("Cloudflare " + chave + ": HTTP " + r.status + " " + (await r.text()).slice(0, 120));
     est.hash[chave] = h; n++;
   }
-  fs.writeFileSync(arqEstado, JSON.stringify({ dia: est.dia, gravacoes: est.gravacoes }));
+  fs.writeFileSync(arqEstado, JSON.stringify({ dia: est.dia, gravacoes: est.gravacoes, hist: est.hist }));
   if (n && log) log("Cloudflare: " + n + " parte(s) do telão publicada(s) · " + est.gravacoes + " gravação(ões) hoje");
   return n;
 }
