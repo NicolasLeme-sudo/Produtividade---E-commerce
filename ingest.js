@@ -1523,6 +1523,19 @@ function juntarFaturadoOp(op) {
     var mm = d.marcas[m] || (d.marcas[m] = { itens: 0, rs: 0 }); mm.itens += it; mm.rs += rs;
   });
   var vo = {}; Object.keys(vistos).sort().forEach(function (d) { if (d >= limite) vo[d] = vistos[d]; }); op.fatVistos = vo;
+  // 29/12: o dia é a SOMA DAS NOTAS FOTOGRAFADAS (cada pedido uma vez, com itens, R$ e marca de quando apareceu faturado no OP).
+  // Com o robô baixando o OP o dia todo, nenhuma nota faturada passa sem ser vista. Faturamento bruto: status depois não importa.
+  Object.keys(vo).forEach(function (dia) {
+    var d = { itens: 0, notas: 0, rs: 0, marcas: {} };
+    Object.keys(vo[dia]).forEach(function (p) {
+      var v = vo[dia][p]; if (!Array.isArray(v)) return;
+      var it = Number(v[0]) || 0, rs = Number(v[1]) || 0, m = v[2] || "Olympikus";
+      d.itens += it; d.notas++; d.rs += rs;
+      var mm = d.marcas[m] || (d.marcas[m] = { itens: 0, rs: 0 }); mm.itens += it; mm.rs += rs;
+    });
+    d.rs = Math.round(d.rs * 100) / 100;
+    f[dia] = d;
+  });
   var o = {}; Object.keys(f).sort().slice(-100).forEach(function (d) { o[d] = f[d]; }); op.fatDias = o;
 }
 
@@ -1788,8 +1801,7 @@ async function atualizarOperacao(novo) {
     }
   }
   if (novo.pedidos) atualizarSaldoExp(op, new Date());
-  juntarFaturadoOp(op);
-  try { await completarFaturadoReport(op); } catch (e) { console.error("Faturado do Report indisponível (fica o do OP):", e.message || e); }
+  juntarFaturadoOp(op);   // 29/12: só a foto do OP (o Report não regrava mais o faturado; ver juntarFaturadoOp)
   op.resumo =resumoOperacao(op, (await lerSnapshot("config")).dias_extras);
   await salvarSnapshot("operacao", op);
   return op.resumo;
